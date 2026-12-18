@@ -1,0 +1,159 @@
+<?php
+
+namespace App\Services;
+
+use App\Mail\CustomerNotificationMail;
+use App\Models\OutboundNotification;
+use App\Models\ProviderIntegration;
+use App\Models\User;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
+
+class SmtpEmailService
+{
+    public function sendTestMessage(
+        ProviderIntegration $integration,
+        User $actor,
+        string $recipient,
+        string $subject,
+        string $content,
+    ): OutboundNotification {
+        $this->assertEnabledIntegration($integration);
+        $notification = OutboundNotification::create([
+            'uuid' => (string) Str::uuid(),
+            'notifiable_type' => User::class,
+            'notifiable_id' => $actor->id,
+            'channel' => 'email',
+            'provider_integration_id' => $integration->id,
+            'type' => 'test_message',
+            'recipient' => $recipient,
+            'data' => ['subject' => $subject, 'content' => $content],
+            'attempt_count' => 1,
+            'status' => 'sending',
+        ]);
+
+        try {
+            $this->send($integration, $recipient, $subject, $content);
+            $notification->update(['sent_at' => now(), 'status' => 'sent', 'error' => null]);
+
+            return $notification->refresh();
+        } catch (Throwable $exception) {
+            $notification->update(['status' => 'failed', 'error' => 'SMTP provider request failed.']);
+            throw $exception;
+        }
+    }
+
+    public function sendQueuedNotification(OutboundNotification $notification): void
+    {
+        $notification->refresh();
+        if ($notification->status === 'sent') {
+            return;
+        }
+
+        $integration = $notification->providerIntegration;
+        if (! $integration) {
+            throw new RuntimeException('The queued email notification has no provider integration.');
+        }
+        $this->assertEnabledIntegration($integration);
+
+        $subject = $notification->data['subject'] ?? null;
+        $content = $notification->data['content'] ?? null;
+        if (
+            ! is_string($notification->recipient)
+            || ! is_string($subject)
+            || $subject === ''
+            || ! is_string($content)
+            || $content === ''
+        ) {
+            throw new RuntimeException('The queued email notification has incomplete recipient or content.');
+        }
+
+        $notification->update([
+            'attempt_count' => $notification->attempt_count + 1,
+            'status' => 'sending',
+            'error' => null,
+        ]);
+
+        try {
+            $this->send($integration, $notification->recipient, $subject, $content);
+            $notification->update([
+                'sent_at' => now(),
+                'status' => 'sent',
+                'error' => null,
+            ]);
+        } catch (Throwable $exception) {
+            $notification->update([
+                'status' => 'queued',
+                'error' => 'SMTP provider request failed; delivery will be retried.',
+            ]);
+            throw $exception;
+        }
+    }
+
+    private function send(ProviderIntegration $integration, string $recipient, string $subject, string $content): void
+    {
+        $credentials = $integration->credentials ?? [];
+        $this->assertCredentials($credentials);
+
+        $mailerName = 'integration_'.$integration->id;
+        $encryption = $credentials['encryption'];
+        config()->set("mail.mailers.{$mailerName}", [
+            'transport' => 'smtp',
+            'scheme' => $encryption === 'ssl' ? 'smtps' : 'smtp',
+            'host' => $credentials['host'],
+            'port' => (int) $credentials['port'],
+            'username' => $credentials['username'],
+            'password' => $credentials['password'],
+            'timeout' => 20,
+            'local_domain' => parse_url(config('app.url'), PHP_URL_HOST) ?: 'localhost',
+            'auto_tls' => $encryption !== 'none',
+        ]);
+
+        try {
+            Mail::mailer($mailerName)
+                ->to($recipient)
+                ->send(new CustomerNotificationMail(
+                    $content,
+                    $subject,
+                    $credentials['from_address'],
+                    $credentials['from_name'],
+                ));
+        } finally {
+            $mailManager = Mail::getFacadeRoot();
+            if (method_exists($mailManager, 'purge')) {
+                $mailManager->purge($mailerName);
+            }
+            config()->offsetUnset("mail.mailers.{$mailerName}");
+        }
+    }
+
+    private function assertEnabledIntegration(ProviderIntegration $integration): void
+    {
+        if ($integration->category !== 'email' || $integration->driver !== 'smtp' || ! $integration->is_enabled) {
+            throw new RuntimeException('An enabled SMTP email integration is required.');
+        }
+
+        $this->assertCredentials($integration->credentials ?? []);
+    }
+
+    private function assertCredentials(array $credentials): void
+    {
+        foreach (['host', 'port', 'username', 'password', 'encryption', 'from_address', 'from_name'] as $key) {
+            if (! isset($credentials[$key]) || $credentials[$key] === '') {
+                throw new RuntimeException('All required SMTP credentials must be configured.');
+            }
+        }
+
+        if (! filter_var($credentials['port'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]])) {
+            throw new RuntimeException('SMTP port must be an integer between 1 and 65535.');
+        }
+        if (! in_array($credentials['encryption'], ['tls', 'ssl', 'none'], true)) {
+            throw new RuntimeException('SMTP encryption must be tls, ssl, or none.');
+        }
+        if (! filter_var($credentials['from_address'], FILTER_VALIDATE_EMAIL)) {
+            throw new RuntimeException('SMTP sender address must be a valid email address.');
+        }
+    }
+}
