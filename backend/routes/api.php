@@ -3,13 +3,20 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\AccessControlController;
 use App\Http\Controllers\Api\AccountingController;
+use App\Http\Controllers\Api\CurrencyRevaluationController;
+use App\Http\Controllers\Api\InventoryValuationController;
+use App\Http\Controllers\Api\TaxReturnReportController;
+use App\Http\Controllers\Api\AccountingJournalWorkflowController;
 use App\Http\Controllers\Api\AdminNotificationController;
+use App\Http\Controllers\Api\BankReconciliationController;
 use App\Http\Controllers\Api\CashierShiftController;
 use App\Http\Controllers\Api\CurrencyController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\DeliveryController;
 use App\Http\Controllers\Api\DepartmentController;
 use App\Http\Controllers\Api\EmployeeController;
+use App\Http\Controllers\Api\FixedAssetController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\InventoryController;
 use App\Http\Controllers\Api\InventoryTransferController;
@@ -18,6 +25,9 @@ use App\Http\Controllers\Api\LeaveController;
 use App\Http\Controllers\Api\LoyaltyController;
 use App\Http\Controllers\Api\OfflineSaleSyncController;
 use App\Http\Controllers\Api\MarketplaceController;
+use App\Http\Controllers\Api\StoreApiController;
+use App\Http\Controllers\Api\ProductImportExportController;
+use App\Http\Controllers\Api\CommerceConfigurationController;
 use App\Http\Controllers\Api\PaymentWebhookController;
 use App\Http\Controllers\Api\PayrollController;
 use App\Http\Controllers\Api\PosBootstrapController;
@@ -35,11 +45,14 @@ use App\Http\Controllers\Api\StockCountController;
 use App\Http\Controllers\Api\StoreLocationController;
 use App\Http\Controllers\Api\ShiftController;
 use App\Http\Controllers\Api\SupplierController;
+use App\Http\Controllers\Api\SupplierBillController;
 use App\Http\Controllers\Api\TaxRateController;
 use App\Http\Controllers\Api\TaxSubmissionController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
+Route::post('/auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1');
 
 Route::prefix('webhooks/payments')->middleware('throttle:120,1')->group(function () {
     Route::post('/paystack/{code}', [PaymentWebhookController::class, 'paystack']);
@@ -53,12 +66,26 @@ Route::middleware(['marketplace.key', 'throttle:60,1'])->prefix('marketplace')->
     Route::get('/orders/{trackingToken}', [MarketplaceController::class, 'trackOrder']);
 });
 
+Route::prefix('store/v1')->middleware('throttle:120,1')->group(function () {
+    Route::get('/cart', [StoreApiController::class, 'cart']);
+    Route::post('/cart/items', [StoreApiController::class, 'addItem']);
+    Route::put('/cart/items/{itemId}', [StoreApiController::class, 'updateItem']);
+    Route::delete('/cart/items/{itemId}', [StoreApiController::class, 'removeItem']);
+    Route::post('/cart/coupon', [StoreApiController::class, 'applyCoupon']);
+    Route::delete('/cart/coupon', [StoreApiController::class, 'removeCoupon']);
+    Route::put('/cart/customer', [StoreApiController::class, 'updateCustomer']);
+    Route::get('/cart/shipping-rates', [StoreApiController::class, 'shippingRates']);
+    Route::post('/cart/shipping-rate', [StoreApiController::class, 'selectShipping']);
+    Route::post('/checkout', [StoreApiController::class, 'checkout']);
+});
+
 Route::prefix('integration/v1')->group(function () {
     Route::get('/openapi.json', [IntegrationApiController::class, 'openApi']);
 
     Route::middleware('integration.client')->group(function () {
         Route::get('/products', [IntegrationApiController::class, 'products'])->middleware('integration.scope:catalog:read');
         Route::get('/products/{productId}', [IntegrationApiController::class, 'product'])->whereNumber('productId')->middleware('integration.scope:catalog:read');
+        Route::post('/products/batch', [IntegrationApiController::class, 'batchProducts'])->middleware('integration.scope:catalog:write');
         Route::get('/categories', [IntegrationApiController::class, 'categories'])->middleware('integration.scope:catalog:read');
         Route::get('/prices', [IntegrationApiController::class, 'prices'])->middleware('integration.scope:catalog:read');
         Route::get('/availability', [IntegrationApiController::class, 'availability'])->middleware('integration.scope:availability:read');
@@ -72,6 +99,9 @@ Route::prefix('integration/v1')->group(function () {
         Route::post('/webhooks/subscriptions', [IntegrationApiController::class, 'createWebhookSubscription'])->middleware('integration.scope:webhooks:manage');
         Route::patch('/webhooks/subscriptions/{subscriptionId}', [IntegrationApiController::class, 'updateWebhookSubscription'])->whereNumber('subscriptionId')->middleware('integration.scope:webhooks:manage');
         Route::post('/webhooks/subscriptions/{subscriptionId}/rotate', [IntegrationApiController::class, 'rotateWebhookSecret'])->whereNumber('subscriptionId')->middleware('integration.scope:webhooks:manage');
+        Route::post('/webhooks/subscriptions/{subscriptionId}/ping', [IntegrationApiController::class, 'pingWebhookSubscription'])->whereNumber('subscriptionId')->middleware('integration.scope:webhooks:manage');
+        Route::get('/webhooks/subscriptions/{subscriptionId}/deliveries', [IntegrationApiController::class, 'webhookDeliveries'])->whereNumber('subscriptionId')->middleware('integration.scope:webhooks:manage');
+        Route::post('/webhooks/deliveries/{deliveryId}/retry', [IntegrationApiController::class, 'retryWebhookDelivery'])->whereNumber('deliveryId')->middleware('integration.scope:webhooks:manage');
         Route::delete('/webhooks/subscriptions/{subscriptionId}', [IntegrationApiController::class, 'deleteWebhookSubscription'])->whereNumber('subscriptionId')->middleware('integration.scope:webhooks:manage');
         Route::get('/sync/status', [IntegrationApiController::class, 'syncStatus'])->middleware('integration.scope:sync:read');
     });
@@ -82,6 +112,7 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::get('/dashboard', DashboardController::class)->middleware('permission:dashboard.overview.view');
     Route::get('/pos/bootstrap', PosBootstrapController::class)->middleware('permission:pos.checkout.view');
+    Route::get('/pos/customers/{customer}/loyalty', [LoyaltyController::class, 'posSummary'])->middleware('permission:pos.checkout.view');
 
     Route::get('/products', [ProductController::class, 'index'])->middleware('permission:catalog.products.view');
     Route::get('/products/{product}', [ProductController::class, 'show'])->middleware('permission:catalog.products.view');
@@ -90,6 +121,10 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
     Route::patch('/products/{product}/variants/{variant}', [ProductVariantController::class, 'update'])->middleware('permission:catalog.variants.update');
     Route::delete('/products/{product}/variants/{variant}', [ProductVariantController::class, 'destroy'])->middleware('permission:catalog.variants.delete');
     Route::post('/products', [ProductController::class, 'store'])->middleware('permission:catalog.products.create');
+    Route::post('/products/import', [ProductImportExportController::class, 'import'])->middleware('permission:catalog.products.create');
+    Route::get('/products/import/template', [ProductImportExportController::class, 'template'])->middleware('permission:catalog.products.view');
+    Route::post('/products/export', [ProductImportExportController::class, 'export'])->middleware('permission:catalog.products.view');
+    Route::get('/products/export/{exportJob}/download', [ProductImportExportController::class, 'download'])->middleware('permission:catalog.products.view');
     Route::put('/products/{product}', [ProductController::class, 'update'])->middleware('permission:catalog.products.update');
     Route::patch('/products/{product}', [ProductController::class, 'update'])->middleware('permission:catalog.products.update');
     Route::delete('/products/{product}', [ProductController::class, 'destroy'])->middleware('permission:catalog.products.delete');
@@ -139,6 +174,14 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
     Route::post('/tax-rates', [TaxRateController::class, 'store'])->middleware('permission:catalog.tax-rates.create');
     Route::put('/tax-rates/{taxRate}', [TaxRateController::class, 'update'])->middleware('permission:catalog.tax-rates.update');
     Route::patch('/tax-rates/{taxRate}', [TaxRateController::class, 'update'])->middleware('permission:catalog.tax-rates.update');
+    Route::get('/coupons', [CommerceConfigurationController::class, 'coupons'])->middleware('permission:catalog.products.view');
+    Route::post('/coupons', [CommerceConfigurationController::class, 'storeCoupon'])->middleware('permission:catalog.products.create');
+    Route::patch('/coupons/{coupon}', [CommerceConfigurationController::class, 'updateCoupon'])->middleware('permission:catalog.products.update');
+    Route::get('/delivery-zones', [CommerceConfigurationController::class, 'zones'])->middleware('permission:delivery.shipments.view');
+    Route::post('/delivery-zones', [CommerceConfigurationController::class, 'storeZone'])->middleware('permission:delivery.shipments.update');
+    Route::post('/delivery-zones/{zone}/rates', [CommerceConfigurationController::class, 'storeZoneRate'])->middleware('permission:delivery.shipments.update');
+    Route::get('/delivery-methods', [CommerceConfigurationController::class, 'methods'])->middleware('permission:delivery.shipments.view');
+    Route::post('/delivery-methods', [CommerceConfigurationController::class, 'storeMethod'])->middleware('permission:delivery.shipments.update');
     Route::get('/tax-submissions', [TaxSubmissionController::class, 'index'])->middleware('permission:catalog.tax-rates.view');
     Route::post('/sales/{sale}/tax-submissions', [TaxSubmissionController::class, 'draft'])->middleware('permission:catalog.tax-rates.create');
     Route::post('/tax-submissions/{submission}/submit', [TaxSubmissionController::class, 'submit'])->middleware('permission:catalog.tax-rates.update');
@@ -147,8 +190,38 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
     Route::get('/reports/inventory', [ReportController::class, 'inventory'])->middleware('permission:accounting.reports.view');
     Route::get('/accounting/accounts', [AccountingController::class, 'accounts'])->middleware('permission:accounting.ledger.view');
     Route::post('/accounting/accounts', [AccountingController::class, 'storeAccount'])->middleware('permission:accounting.ledger.create');
+    Route::patch('/accounting/accounts/{ledgerAccount}', [AccountingController::class, 'updateAccount'])->middleware('permission:accounting.ledger.update');
+    Route::get('/accounting/fixed-assets', [FixedAssetController::class, 'index'])->middleware('permission:accounting.ledger.view');
+    Route::post('/accounting/fixed-assets', [FixedAssetController::class, 'store'])->middleware('permission:accounting.ledger.create');
+    Route::get('/accounting/fixed-assets/depreciation-runs', [FixedAssetController::class, 'depreciationRuns'])->middleware('permission:accounting.ledger.view');
+    Route::post('/accounting/fixed-assets/depreciation-runs', [FixedAssetController::class, 'runDepreciation'])->middleware('permission:accounting.ledger.create');
+    Route::get('/accounting/fixed-assets/{fixedAsset}', [FixedAssetController::class, 'show'])->middleware('permission:accounting.ledger.view');
+    Route::post('/accounting/fixed-assets/{fixedAsset}/approve', [FixedAssetController::class, 'approve'])->middleware('permission:accounting.ledger.approve');
+    Route::post('/accounting/fixed-assets/{fixedAsset}/dispose', [FixedAssetController::class, 'dispose'])->middleware('permission:accounting.ledger.create');
+    Route::get('/accounting/bank-accounts', [BankReconciliationController::class, 'accounts'])->middleware('permission:accounting.ledger.view');
+    Route::post('/accounting/bank-accounts', [BankReconciliationController::class, 'storeAccount'])->middleware('permission:accounting.ledger.create');
+    Route::get('/accounting/bank-accounts/{bankAccount}/statements', [BankReconciliationController::class, 'statements'])->middleware('permission:accounting.ledger.view');
+    Route::post('/accounting/bank-accounts/{bankAccount}/statements/import', [BankReconciliationController::class, 'importStatement'])->middleware('permission:accounting.ledger.create');
+    Route::get('/accounting/bank-statements/{statement}', [BankReconciliationController::class, 'showStatement'])->middleware('permission:accounting.ledger.view');
+    Route::get('/accounting/bank-statements/{statement}/export', [BankReconciliationController::class, 'exportStatement'])->middleware('permission:accounting.ledger.view');
+    Route::post('/accounting/bank-statements/{statement}/lines/{line}/match', [BankReconciliationController::class, 'matchLine'])->middleware('permission:accounting.ledger.update');
+    Route::post('/accounting/bank-statements/{statement}/reconcile', [BankReconciliationController::class, 'reconcile'])->middleware('permission:accounting.ledger.approve');
+    Route::get('/accounting/supplier-bills', [SupplierBillController::class, 'index'])->middleware('permission:accounting.ledger.view');
+    Route::post('/accounting/supplier-bills', [SupplierBillController::class, 'store'])->middleware('permission:accounting.ledger.create');
+    Route::get('/accounting/supplier-bills/{supplierBill}', [SupplierBillController::class, 'show'])->middleware('permission:accounting.ledger.view');
+    Route::post('/accounting/supplier-bills/{supplierBill}/approve', [SupplierBillController::class, 'approve'])->middleware('permission:accounting.ledger.approve');
+    Route::get('/accounting/supplier-bills/{supplierBill}/settlements', [SupplierBillController::class, 'settlements'])->middleware('permission:accounting.ledger.view');
+    Route::post('/accounting/supplier-bills/{supplierBill}/settlements', [SupplierBillController::class, 'settle'])->middleware('permission:accounting.ledger.update');
+    Route::get('/accounting/supplier-bills/{supplierBill}/debit-notes', [SupplierBillController::class, 'debitNotes'])->middleware('permission:accounting.ledger.view');
+    Route::post('/accounting/supplier-bills/{supplierBill}/debit-notes', [SupplierBillController::class, 'storeDebitNote'])->middleware('permission:accounting.ledger.create');
+    Route::post('/accounting/supplier-bills/{supplierBill}/debit-notes/{supplierDebitNote}/approve', [SupplierBillController::class, 'approveDebitNote'])->middleware('permission:accounting.ledger.approve');
+    Route::get('/accounting/reports/payables-aging', [SupplierBillController::class, 'aging'])->middleware('permission:accounting.reports.view');
     Route::get('/accounting/periods', [AccountingController::class, 'periods'])->middleware('permission:accounting.ledger.view');
     Route::post('/accounting/periods', [AccountingController::class, 'storePeriod'])->middleware('permission:accounting.ledger.create');
+    Route::post('/accounting/periods/{fiscalPeriod}/opening-balances', [AccountingController::class, 'openingBalances'])->middleware('permission:accounting.ledger.create');
+    Route::post('/accounting/periods/{fiscalPeriod}/year-end-close', [AccountingController::class, 'yearEndClose'])->middleware('permission:accounting.ledger.create');
+    Route::get('/accounting/currency-revaluations', [CurrencyRevaluationController::class, 'index'])->middleware('permission:accounting.ledger.view');
+    Route::post('/accounting/currency-revaluations', [CurrencyRevaluationController::class, 'store'])->middleware('permission:accounting.ledger.create');
     Route::post('/accounting/periods/{fiscalPeriod}/close', [AccountingController::class, 'closePeriod'])->middleware('permission:accounting.ledger.approve');
     Route::get('/accounting/budgets', [AccountingController::class, 'budgets'])->middleware('permission:accounting.ledger.view');
     Route::post('/accounting/budgets', [AccountingController::class, 'storeBudget'])->middleware('permission:accounting.ledger.create');
@@ -159,6 +232,13 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
     Route::post('/accounting/journals', [AccountingController::class, 'storeJournal'])->middleware('permission:accounting.ledger.create');
     Route::post('/accounting/journals/{journalEntry}/post', [AccountingController::class, 'postJournal'])->middleware('permission:accounting.ledger.approve');
     Route::post('/accounting/journals/{journalEntry}/reverse', [AccountingController::class, 'reverseJournal'])->middleware('permission:accounting.ledger.approve');
+    Route::get('/accounting/recurring-journals', [AccountingJournalWorkflowController::class, 'recurringJournals'])->middleware('permission:accounting.ledger.view');
+    Route::post('/accounting/recurring-journals', [AccountingJournalWorkflowController::class, 'storeRecurringJournal'])->middleware('permission:accounting.ledger.create');
+    Route::patch('/accounting/recurring-journals/{recurringJournal}', [AccountingJournalWorkflowController::class, 'updateRecurringJournal'])->middleware('permission:accounting.ledger.update');
+    Route::post('/accounting/recurring-journals/{recurringJournal}/generate', [AccountingJournalWorkflowController::class, 'generateRecurringJournal'])->middleware('permission:accounting.ledger.create');
+    Route::get('/accounting/journals/{journalEntry}/attachments', [AccountingJournalWorkflowController::class, 'attachments'])->middleware('permission:accounting.ledger.view');
+    Route::post('/accounting/journals/{journalEntry}/attachments', [AccountingJournalWorkflowController::class, 'storeAttachment'])->middleware('permission:accounting.ledger.update');
+    Route::get('/accounting/journals/{journalEntry}/attachments/{attachmentId}/download', [AccountingJournalWorkflowController::class, 'downloadAttachment'])->middleware('permission:accounting.ledger.view');
     Route::get('/accounting/posting-rules', [AccountingController::class, 'postingRules'])->middleware('permission:accounting.ledger.view');
     Route::post('/accounting/posting-rules', [AccountingController::class, 'storePostingRule'])->middleware('permission:accounting.ledger.create');
     Route::patch('/accounting/posting-rules/{postingRule}', [AccountingController::class, 'updatePostingRule'])->middleware('permission:accounting.ledger.update');
@@ -168,8 +248,15 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
     Route::get('/accounting/reports/income-statement', [AccountingController::class, 'incomeStatement'])->middleware('permission:accounting.reports.view');
     Route::get('/accounting/reports/balance-sheet', [AccountingController::class, 'balanceSheet'])->middleware('permission:accounting.reports.view');
     Route::get('/accounting/reports/general-ledger', [AccountingController::class, 'generalLedger'])->middleware('permission:accounting.reports.view');
+    Route::get('/accounting/reports/cash-flow', [AccountingController::class, 'cashFlow'])->middleware('permission:accounting.reports.view');
+    Route::get('/accounting/reports/inventory-valuation', InventoryValuationController::class)->middleware('permission:accounting.reports.view');
+    Route::get('/accounting/inventory-valuation/settings', [InventoryValuationController::class, 'settings'])->middleware('permission:accounting.ledger.view');
+    Route::put('/accounting/inventory-valuation/settings', [InventoryValuationController::class, 'updateSettings'])->middleware('permission:accounting.ledger.update');
+    Route::get('/accounting/reports/inventory-valuation/reconciliations', [InventoryValuationController::class, 'reconciliations'])->middleware('permission:accounting.reports.view');
+    Route::get('/accounting/reports/tax-return', TaxReturnReportController::class)->middleware('permission:accounting.reports.view');
 
     Route::get('/sales', [SaleController::class, 'index'])->middleware('permission:sales.sales.view');
+    Route::get('/delivery/riders', [DeliveryController::class, 'riders'])->middleware('permission:delivery.riders.view');
     Route::get('/pos/holds', [PosHoldController::class, 'index'])->middleware('permission:pos.checkout.view');
     Route::post('/pos/holds', [PosHoldController::class, 'store'])->middleware('permission:pos.checkout.create');
     Route::get('/pos/holds/{posHold}', [PosHoldController::class, 'show'])->middleware('permission:pos.checkout.view');
@@ -180,6 +267,8 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
     Route::patch('/sales/{sale}/delivery', [SaleController::class, 'updateDelivery'])->middleware('permission:delivery.shipments.update');
     Route::post('/sales/{sale}/cancel', [SaleController::class, 'cancel'])->middleware('permission:sales.sales.delete');
     Route::post('/sales/{sale}/mark-paid', [SaleController::class, 'markPaid'])->middleware('permission:sales.sales.update');
+    Route::post('/sales/{sale}/status', [SaleController::class, 'updateStatus'])->middleware('permission:sales.sales.update');
+    Route::post('/sales/{sale}/notes', [SaleController::class, 'storeNote'])->middleware('permission:sales.sales.update');
     Route::post('/sales/{sale}/returns', [SaleReturnController::class, 'store'])->middleware('permission:sales.returns.create');
     Route::post('/refunds/{refund}/complete', [SaleReturnController::class, 'completeRefund'])->middleware('permission:sales.refunds.update');
     Route::get('/cashier-shifts', [CashierShiftController::class, 'index'])->middleware('permission:pos.cashier-shifts.view');

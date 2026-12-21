@@ -64,6 +64,10 @@ class DeliverChannelWebhook implements ShouldQueue
                 ->withOptions(['allow_redirects' => false])
                 ->withHeaders([
                     'Content-Type' => 'application/json',
+                    'X-WC-Webhook-Topic' => $delivery->topic ?? $delivery->event,
+                    'X-WC-Webhook-Event' => $delivery->event,
+                    'X-WC-Webhook-ID' => (string) $delivery->event_id,
+                    'X-WC-Webhook-Signature' => 'sha256='.$signature,
                     'X-KBMS-Event' => $delivery->event,
                     'X-KBMS-Event-Id' => $delivery->event_id,
                     'X-KBMS-Signature' => 'sha256='.$signature,

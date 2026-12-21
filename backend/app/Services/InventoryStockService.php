@@ -197,6 +197,7 @@ class InventoryStockService
         ?string $note,
         ?LocationStock $balance = null,
         ?int $productVariantId = null,
+        ?string $unitCostSnapshot = null,
     ): InventoryMovement {
         $balance ??= $this->balanceForUpdate($product, $locationId, $productVariantId);
 
@@ -207,10 +208,23 @@ class InventoryStockService
             'user_id' => $userId,
             'type' => $type,
             'quantity_change' => $this->formatMilli($quantityChangeMilli),
+            'unit_cost_snapshot' => $unitCostSnapshot,
             'running_balance' => $balance->stock,
             'reference' => $reference,
             'note' => $note,
         ]);
+    }
+
+    public function unitCost(Product $product, ?int $productVariantId = null): string
+    {
+        $cost = $productVariantId === null
+            ? $product->cost_price
+            : ProductVariant::query()
+                ->where('product_id', $product->id)
+                ->whereKey($productVariantId)
+                ->value('cost_price');
+
+        return number_format((float) ($cost ?? $product->cost_price ?? 0), 4, '.', '');
     }
 
     public function milli(string|int|float|null $quantity): int

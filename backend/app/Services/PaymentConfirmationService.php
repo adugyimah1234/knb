@@ -6,6 +6,7 @@ use App\Models\PaymentTransaction;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Illuminate\Validation\ValidationException;
 
 class PaymentConfirmationService
 {
@@ -149,6 +150,19 @@ class PaymentConfirmationService
                 $lockedTransaction->update([
                     'status' => 'needs_review',
                     'provider_payload' => ['verification_error' => 'Sale is no longer pending.'],
+                ]);
+
+                return false;
+            }
+
+            try {
+                app(CouponRedemptionService::class)->recordPaidSale($sale);
+            } catch (ValidationException) {
+                $lockedTransaction->update([
+                    'status' => 'needs_review',
+                    'provider_payload' => [
+                        'verification_error' => 'Coupon usage limits were reached before payment settlement.',
+                    ],
                 ]);
 
                 return false;

@@ -19,15 +19,33 @@ class SaleController extends Controller
     public function index(Request $request): JsonResponse
     {
         $request->validate([
-            'status' => ['sometimes', Rule::in(['pending', 'paid', 'cancelled'])],
+            'status' => ['sometimes', Rule::in([
+                'pending', 'processing', 'on-hold', 'completed', 'paid',
+                'partially_refunded', 'refunded', 'cancelled', 'failed',
+            ])],
+            'source' => ['sometimes', Rule::in(['pos', 'marketplace', 'channel', 'offline_pos'])],
+            'delivery_status' => ['sometimes', Rule::in(['pending', 'packed', 'out_for_delivery', 'delivered'])],
+            'q' => ['sometimes', 'string', 'max:100'],
             'from' => ['sometimes', 'date'],
             'to' => ['sometimes', 'date', 'after_or_equal:from'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
         ]);
 
         $sales = Sale::query()
-            ->with(['cashier:id,name', 'customer:id,name,phone', 'payments'])
+            ->with(['cashier:id,name', 'customer:id,name,phone', 'payments', 'rider:id,name'])
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')))
+            ->when($request->filled('source'), fn ($query) => $query->where('source', $request->string('source')))
+            ->when($request->filled('delivery_status'), fn ($query) => $query->where('delivery_status', $request->string('delivery_status')))
+            ->when($request->filled('q'), function ($query) use ($request) {
+                $term = '%'.trim((string) $request->string('q')).'%';
+                $query->where(function ($query) use ($term) {
+                    $query->where('sale_number', 'like', $term)
+                        ->orWhere('external_order_id', 'like', $term)
+                        ->orWhere('customer_name', 'like', $term)
+                        ->orWhere('customer_phone', 'like', $term)
+                        ->orWhereHas('customer', fn ($customerQuery) => $customerQuery->where('name', 'like', $term));
+                });
+            })
             ->when($request->filled('from'), fn ($query) => $query->whereDate('created_at', '>=', $request->date('from')))
             ->when($request->filled('to'), fn ($query) => $query->whereDate('created_at', '<=', $request->date('to')))
             ->latest()
@@ -73,8 +91,33 @@ class SaleController extends Controller
     public function show(Sale $sale): JsonResponse
     {
         return response()->json([
-            'data' => $sale->load(['items', 'payments', 'cashier:id,name', 'customer:id,name,phone', 'rider:id,name']),
+            'data' => $sale->load([
+                'items',
+                'payments',
+                'cashier:id,name',
+                'customer:id,name,phone',
+                'rider:id,name',
+                'returns.items',
+                'returns.refunds',
+                'addresses',
+                'notes',
+                'statusEvents',
+            ]),
         ]);
+    }
+
+    public function storeNote(Request $request, Sale $sale): JsonResponse
+    {
+        $data = $request->validate([
+            'note' => ['required', 'string', 'max:2000'],
+            'is_customer_note' => ['sometimes', 'boolean'],
+        ]);
+        $note = $sale->notes()->create([
+            'created_by' => $request->user()?->id,
+            'is_customer_note' => $data['is_customer_note'] ?? false,
+            'note' => $data['note'],
+        ]);
+        return response()->json(['data' => $note], 201);
     }
 
     public function updateDelivery(
@@ -239,6 +282,43 @@ class SaleController extends Controller
         return response()->json(['data' => $sale->refresh()]);
     }
 
+    public function updateStatus(Request $request, Sale $sale): JsonResponse
+    {
+        $data = $request->validate([
+            'status' => ['required', Rule::in([
+                'pending', 'processing', 'on-hold', 'completed', 'paid',
+                'partially_refunded', 'refunded', 'cancelled', 'failed',
+            ])],
+            'note' => ['sometimes', 'nullable', 'string', 'max:2000'],
+        ]);
+        $updated = DB::transaction(function () use ($sale, $data, $request) {
+            $locked = Sale::query()->lockForUpdate()->findOrFail($sale->id);
+            $allowed = [
+                'pending' => ['processing', 'on-hold', 'cancelled', 'failed'],
+                'processing' => ['on-hold', 'completed', 'cancelled', 'failed'],
+                'on-hold' => ['processing', 'cancelled', 'failed'],
+                'completed' => ['refunded', 'partially_refunded'],
+                'paid' => ['processing', 'on-hold', 'completed', 'cancelled', 'refunded', 'partially_refunded'],
+                'partially_refunded' => ['refunded', 'completed'],
+            ];
+            if ($locked->status !== $data['status'] && ! in_array($data['status'], $allowed[$locked->status] ?? [], true)) {
+                throw ValidationException::withMessages([
+                    'status' => ["Cannot transition sale from {$locked->status} to {$data['status']}."],
+                ]);
+            }
+            $from = $locked->status;
+            $locked->update(['status' => $data['status']]);
+            $locked->statusEvents()->create([
+                'changed_by' => $request->user()?->id,
+                'from_status' => $from,
+                'to_status' => $data['status'],
+                'note' => $data['note'] ?? null,
+            ]);
+            return $locked;
+        });
+        return response()->json(['data' => $updated->fresh()]);
+    }
+
     public function markPaid(
         Request $request,
         Sale $sale,
@@ -273,6 +353,7 @@ class SaleController extends Controller
                 ]);
             }
 
+            app(\App\Services\CouponRedemptionService::class)->recordPaidSale($lockedSale);
             $lockedSale->update([
                 'status' => 'paid',
                 'payment_method' => $payment['payment_method'],

@@ -1,5 +1,5 @@
 const themeConfig = {
-  templateName: 'AdminCN',
+  templateName: 'RetailPro',
   homePageUrl: '/dashboard/orders'
 } as const
 

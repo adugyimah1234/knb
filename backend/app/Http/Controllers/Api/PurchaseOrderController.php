@@ -9,6 +9,8 @@ use App\Models\PurchaseReceipt;
 use App\Models\PurchaseOrder;
 use App\Models\StoreLocation;
 use App\Services\InventoryStockService;
+use App\Services\AccountingPostingService;
+use App\Services\CurrencyService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -39,6 +41,7 @@ class PurchaseOrderController extends Controller
         $data = $request->validate([
             'supplier_id' => ['required', 'integer', 'exists:suppliers,id'],
             'store_location_id' => ['sometimes', 'integer', 'exists:store_locations,id'],
+            'currency' => ['sometimes', 'string', 'size:3', 'regex:/^[A-Z]{3}$/'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
@@ -60,7 +63,10 @@ class PurchaseOrderController extends Controller
             ]);
         }
 
-        $order = DB::transaction(function () use ($data, $request, $locationId) {
+        $currencyService = app(CurrencyService::class);
+        $currencyCode = strtoupper($data['currency'] ?? $currencyService->baseCurrency()->code);
+        $exchangeRate = $currencyService->rateToBase($currencyCode);
+        $order = DB::transaction(function () use ($data, $request, $locationId, $currencyCode, $exchangeRate) {
             $lines = collect($data['items'])->map(function (array $item) {
                 $product = Product::findOrFail($item['product_id']);
                 if (! empty($item['product_variant_id'])) {
@@ -88,6 +94,8 @@ class PurchaseOrderController extends Controller
                 'order_number' => 'PO-'.now()->format('ymd').'-'.Str::upper(Str::random(6)),
                 'supplier_id' => $data['supplier_id'],
                 'store_location_id' => $locationId,
+                'currency' => $currencyCode,
+                'exchange_rate' => number_format($exchangeRate, 8, '.', ''),
                 'created_by' => $request->user()->id,
                 'status' => 'draft',
                 'subtotal' => number_format($subtotalCents / 100, 2, '.', ''),
@@ -149,6 +157,7 @@ class PurchaseOrderController extends Controller
         Request $request,
         PurchaseOrder $purchaseOrder,
         InventoryStockService $stockService,
+        AccountingPostingService $accountingPostingService,
     ): JsonResponse
     {
         $data = $request->validate([
@@ -163,7 +172,7 @@ class PurchaseOrderController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $receipt = DB::transaction(function () use ($purchaseOrder, $data, $request, $stockService) {
+        $receipt = DB::transaction(function () use ($purchaseOrder, $data, $request, $stockService, $accountingPostingService) {
             $order = PurchaseOrder::query()->lockForUpdate()->findOrFail($purchaseOrder->id);
             if (! in_array($order->status, ['ordered', 'partially_received'], true)) {
                 throw ValidationException::withMessages(['status' => ['Only ordered purchase orders can be received.']]);
@@ -231,6 +240,7 @@ class PurchaseOrderController extends Controller
                 'status' => $fullyReceived ? 'received' : ($partiallyReceived ? 'partially_received' : 'ordered'),
                 'received_at' => $fullyReceived ? now() : null,
             ]);
+            $accountingPostingService->recordPurchaseReceipt($receipt);
 
             return $receipt->load(['items.product', 'items.variant', 'location:id,name,code', 'receiver:id,name']);
         });

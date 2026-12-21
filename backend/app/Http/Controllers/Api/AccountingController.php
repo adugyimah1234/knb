@@ -14,6 +14,7 @@ use App\Models\LedgerAccount;
 use App\Services\AccountingJournalService;
 use App\Services\AccountingPostingService;
 use App\Services\CurrencyService;
+use App\Services\FiscalYearService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +23,70 @@ use Illuminate\Validation\ValidationException;
 
 class AccountingController extends Controller
 {
+    private const POSTING_AMOUNTS = [
+        'sale_paid' => [
+            'payment_cash',
+            'payment_mobile_money',
+            'payment_card',
+            'payment_online',
+            'accounts_receivable',
+            'sales_subtotal',
+            'sales_tax',
+            'cost_of_goods_sold',
+            'inventory_asset',
+            'payment_loyalty_redemption',
+        ],
+        'payroll_paid' => [
+            'payroll_gross',
+            'payroll_employee_deductions',
+            'payroll_employer_contributions_expense',
+            'payroll_employer_contribution_payable',
+            'payroll_net_paid',
+        ],
+        'purchase_receipt' => [
+            'inventory_asset',
+            'goods_received_not_invoiced',
+            'recoverable_purchase_tax',
+            'supplier_payment',
+            'supplier_debit_note_credit',
+        ],
+        'sale_return_completed' => [
+            'sales_returns',
+            'sales_tax_refund',
+            'refund_cash',
+            'refund_mobile_money',
+            'refund_card',
+            'refund_loyalty_points',
+            'cost_of_goods_sold',
+            'inventory_asset',
+        ],
+        'supplier_bill_approved' => [
+            'goods_received_not_invoiced',
+            'recoverable_purchase_tax',
+            'accounts_payable',
+        ],
+        'supplier_bill_settled' => [
+            'accounts_payable',
+            'supplier_payment',
+        ],
+        'supplier_debit_note_approved' => [
+            'accounts_payable',
+            'supplier_debit_note_credit',
+        ],
+        'stock_adjustment_gain' => [
+            'inventory_asset',
+            'inventory_adjustment_gain',
+        ],
+        'stock_adjustment_loss' => [
+            'inventory_asset',
+            'inventory_shrinkage_expense',
+        ],
+        'inventory_transfer_variance' => [
+            'inventory_asset',
+            'inventory_shrinkage_expense',
+        ],
+    ];
+
     public function accounts(Request $request): JsonResponse
     {
         $request->validate([
@@ -48,7 +113,15 @@ class AccountingController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'type' => ['required', Rule::in(['asset', 'liability', 'equity', 'income', 'expense'])],
             'currency' => ['sometimes', 'string', 'size:3', 'regex:/^[A-Z]{3}$/'],
+            'is_cash_equivalent' => ['sometimes', 'boolean'],
+            'cash_flow_category' => ['sometimes', 'nullable', Rule::in(['operating', 'investing', 'financing'])],
         ]);
+
+        if (($data['is_cash_equivalent'] ?? false) && $data['type'] !== 'asset') {
+            throw ValidationException::withMessages([
+                'is_cash_equivalent' => ['Only asset accounts can be cash or cash equivalents.'],
+            ]);
+        }
 
         $account = LedgerAccount::create([
             ...$data,
@@ -57,6 +130,47 @@ class AccountingController extends Controller
         ]);
 
         return response()->json(['data' => $account], 201);
+    }
+
+    public function updateAccount(Request $request, LedgerAccount $ledgerAccount): JsonResponse
+    {
+        $data = $request->validate([
+            'parent_id' => ['sometimes', 'nullable', 'integer', 'exists:ledger_accounts,id'],
+            'code' => ['sometimes', 'required', 'string', 'max:64', Rule::unique('ledger_accounts', 'code')->ignore($ledgerAccount->id)],
+            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'type' => ['sometimes', 'required', Rule::in(['asset', 'liability', 'equity', 'income', 'expense'])],
+            'currency' => ['sometimes', 'required', 'string', 'size:3', 'regex:/^[A-Z]{3}$/'],
+            'is_active' => ['sometimes', 'boolean'],
+            'is_cash_equivalent' => ['sometimes', 'boolean'],
+            'cash_flow_category' => ['sometimes', 'nullable', Rule::in(['operating', 'investing', 'financing'])],
+        ]);
+
+        $parentId = $data['parent_id'] ?? null;
+        if ($parentId === $ledgerAccount->id) {
+            throw ValidationException::withMessages(['parent_id' => ['An account cannot be its own parent.']]);
+        }
+
+        $ancestorId = $parentId;
+        $visitedAncestors = [];
+        while ($ancestorId !== null) {
+            if ($ancestorId === $ledgerAccount->id || isset($visitedAncestors[$ancestorId])) {
+                throw ValidationException::withMessages(['parent_id' => ['An account cannot be moved beneath one of its descendants.']]);
+            }
+            $visitedAncestors[$ancestorId] = true;
+            $ancestorId = LedgerAccount::query()->whereKey($ancestorId)->value('parent_id');
+        }
+
+        $type = $data['type'] ?? $ledgerAccount->type;
+        $cashEquivalent = $data['is_cash_equivalent'] ?? $ledgerAccount->is_cash_equivalent;
+        if ($cashEquivalent && $type !== 'asset') {
+            throw ValidationException::withMessages([
+                'is_cash_equivalent' => ['Only asset accounts can be cash or cash equivalents.'],
+            ]);
+        }
+
+        $ledgerAccount->update($data);
+
+        return response()->json(['data' => $ledgerAccount->refresh()->load('parent:id,code,name')]);
     }
 
     public function periods(Request $request): JsonResponse
@@ -102,29 +216,51 @@ class AccountingController extends Controller
         return response()->json(['data' => $period], 201);
     }
 
-    public function closePeriod(Request $request, FiscalPeriod $fiscalPeriod): JsonResponse
+    public function closePeriod(Request $request, FiscalPeriod $fiscalPeriod, FiscalYearService $fiscalYearService): JsonResponse
     {
-        $period = DB::transaction(function () use ($request, $fiscalPeriod) {
-            $period = FiscalPeriod::query()->lockForUpdate()->findOrFail($fiscalPeriod->id);
-            if ($period->status !== 'open') {
-                throw ValidationException::withMessages(['status' => ['Only open fiscal periods can be closed.']]);
-            }
-            if ($period->journalEntries()->where('status', 'draft')->exists()) {
-                throw ValidationException::withMessages([
-                    'journal_entries' => ['Post or discard all draft journals before closing the period.'],
-                ]);
-            }
+        $result = $fiscalYearService->closePeriod($fiscalPeriod, $request->user());
 
-            $period->update([
-                'status' => 'closed',
-                'closed_by' => $request->user()->id,
-                'closed_at' => now(),
-            ]);
+        return response()->json([
+            'data' => $result['period'],
+            'next_period' => $result['next_period'],
+        ]);
+    }
 
-            return $period->refresh();
-        });
+    public function openingBalances(
+        Request $request,
+        FiscalPeriod $fiscalPeriod,
+        FiscalYearService $fiscalYearService,
+    ): JsonResponse {
+        $data = $request->validate([
+            'lines' => ['required', 'array', 'min:2', 'max:100'],
+            'lines.*.ledger_account_id' => ['required', 'integer', 'exists:ledger_accounts,id'],
+            'lines.*.cost_centre_id' => ['nullable', 'integer', 'exists:cost_centres,id'],
+            'lines.*.currency_code' => ['sometimes', 'string', 'size:3', 'regex:/^[A-Z]{3}$/'],
+            'lines.*.exchange_rate' => ['sometimes', 'numeric', 'gt:0', 'decimal:0,8'],
+            'lines.*.debit' => ['sometimes', 'numeric', 'min:0', 'decimal:0,2'],
+            'lines.*.credit' => ['sometimes', 'numeric', 'min:0', 'decimal:0,2'],
+            'lines.*.description' => ['nullable', 'string', 'max:255'],
+        ]);
+        $entry = $fiscalYearService->createOpeningBalanceDraft($fiscalPeriod, $data['lines'], $request->user());
 
-        return response()->json(['data' => $period->load('closer:id,name')]);
+        return response()->json(['data' => $entry], $entry->wasRecentlyCreated ? 201 : 200);
+    }
+
+    public function yearEndClose(
+        Request $request,
+        FiscalPeriod $fiscalPeriod,
+        FiscalYearService $fiscalYearService,
+    ): JsonResponse {
+        $data = $request->validate([
+            'retained_earnings_account_id' => ['required', 'integer', 'exists:ledger_accounts,id'],
+        ]);
+        $entry = $fiscalYearService->createYearEndCloseDraft(
+            $fiscalPeriod,
+            $data['retained_earnings_account_id'],
+            $request->user(),
+        );
+
+        return response()->json(['data' => $entry], $entry->wasRecentlyCreated ? 201 : 200);
     }
 
     public function costCentres(): JsonResponse
@@ -195,6 +331,11 @@ class AccountingController extends Controller
             'lines.*.description' => ['nullable', 'string', 'max:255'],
         ]);
         $idempotencyKey = $request->header('Idempotency-Key');
+        if (in_array($data['source_type'] ?? null, ['opening_balance', 'year_end_close'], true)) {
+            throw ValidationException::withMessages([
+                'source_type' => ['This source type is reserved for the fiscal-period workflow.'],
+            ]);
+        }
         if ($idempotencyKey !== null && (strlen($idempotencyKey) > 100 || trim($idempotencyKey) === '')) {
             throw ValidationException::withMessages([
                 'Idempotency-Key' => ['The idempotency key must be between 1 and 100 characters.'],
@@ -211,6 +352,12 @@ class AccountingController extends Controller
         JournalEntry $journalEntry,
         AccountingJournalService $journalService,
     ): JsonResponse {
+        if ($journalEntry->created_by !== null && $journalEntry->created_by === $request->user()->id) {
+            throw ValidationException::withMessages([
+                'journal_entry' => ['A journal entry must be approved by someone other than its creator.'],
+            ]);
+        }
+
         return response()->json(['data' => $journalService->post($journalEntry, $request->user())]);
     }
 
@@ -300,7 +447,8 @@ class AccountingController extends Controller
                     ->whereHas('entry', fn ($query) => $query
                         ->where('status', 'posted')
                         ->whereDate('entry_date', '>=', $period->starts_on->toDateString())
-                        ->whereDate('entry_date', '<=', $period->ends_on->toDateString()))
+                        ->whereDate('entry_date', '<=', $period->ends_on->toDateString())
+                        ->where(fn ($entries) => $entries->whereNull('source_type')->orWhere('source_type', '!=', 'year_end_close')))
                     ->when($budget->cost_centre_id !== null, fn ($query) => $query->where('cost_centre_id', $budget->cost_centre_id))
                     ->get();
                 $debit = (float) $actuals->sum('debit_base');
@@ -387,7 +535,8 @@ class AccountingController extends Controller
             ->whereHas('entry', fn ($query) => $query
                 ->where('status', 'posted')
                 ->whereDate('entry_date', '>=', $from)
-                ->whereDate('entry_date', '<=', $to))
+                ->whereDate('entry_date', '<=', $to)
+                ->where(fn ($entries) => $entries->whereNull('source_type')->orWhere('source_type', '!=', 'year_end_close')))
             ->whereHas('account', fn ($query) => $query->whereIn('type', ['income', 'expense']))
             ->when(isset($data['cost_centre_id']), fn ($query) => $query->where('cost_centre_id', $data['cost_centre_id']))
             ->get()
@@ -554,7 +703,7 @@ class AccountingController extends Controller
     public function postingRules(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'event_key' => ['sometimes', Rule::in(['sale_paid', 'payroll_paid'])],
+            'event_key' => ['sometimes', Rule::in(array_keys(self::POSTING_AMOUNTS))],
         ]);
 
         return response()->json([
@@ -570,23 +719,8 @@ class AccountingController extends Controller
     public function storePostingRule(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'event_key' => ['sometimes', Rule::in(['sale_paid', 'payroll_paid'])],
-            'amount_key' => ['required', Rule::in([
-                'payment_cash',
-                'payment_mobile_money',
-                'payment_card',
-                'payment_online',
-                'accounts_receivable',
-                'sales_subtotal',
-                'sales_tax',
-                'cost_of_goods_sold',
-                'inventory_asset',
-                'payroll_gross',
-                'payroll_employee_deductions',
-                'payroll_employer_contributions_expense',
-                'payroll_employer_contribution_payable',
-                'payroll_net_paid',
-            ])],
+            'event_key' => ['sometimes', Rule::in(array_keys(self::POSTING_AMOUNTS))],
+            'amount_key' => ['required', Rule::in(array_unique(array_merge(...array_values(self::POSTING_AMOUNTS))))],
             'side' => ['required', Rule::in(['debit', 'credit'])],
             'ledger_account_id' => ['required', 'integer', 'exists:ledger_accounts,id'],
             'cost_centre_id' => ['nullable', 'integer', 'exists:cost_centres,id'],
@@ -597,6 +731,11 @@ class AccountingController extends Controller
             ]);
         }
         $eventKey = $data['event_key'] ?? 'sale_paid';
+        if (! in_array($data['amount_key'], self::POSTING_AMOUNTS[$eventKey], true)) {
+            throw ValidationException::withMessages([
+                'amount_key' => ["The amount key is not available for {$eventKey} events."],
+            ]);
+        }
         if (AccountingPostingRule::query()
             ->where('event_key', $eventKey)
             ->where('amount_key', $data['amount_key'])
@@ -621,7 +760,7 @@ class AccountingController extends Controller
 
     public function updatePostingRule(Request $request, AccountingPostingRule $postingRule): JsonResponse
     {
-        if (! in_array($postingRule->event_key, ['sale_paid', 'payroll_paid'], true)) {
+        if (! array_key_exists($postingRule->event_key, self::POSTING_AMOUNTS)) {
             throw ValidationException::withMessages(['posting_rule' => ['This posting rule cannot be changed here.']]);
         }
         $data = $request->validate([
@@ -666,5 +805,77 @@ class AccountingController extends Controller
         AccountingPostingService $postingService,
     ): JsonResponse {
         return response()->json(['data' => $postingService->retry($postingEvent)]);
+    }
+
+    public function cashFlow(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'from' => ['sometimes', 'date'],
+            'to' => ['sometimes', 'date', 'after_or_equal:from'],
+        ]);
+        $from = $data['from'] ?? today()->startOfYear()->toDateString();
+        $to = $data['to'] ?? today()->toDateString();
+        $openingCents = (int) round((float) JournalEntryLine::query()
+            ->whereHas('account', fn ($query) => $query->where('is_cash_equivalent', true))
+            ->whereHas('entry', fn ($query) => $query
+                ->where('status', 'posted')
+                ->whereDate('entry_date', '<', $from))
+            ->selectRaw('COALESCE(SUM(debit_base - credit_base), 0) as balance')
+            ->value('balance') * 100);
+        $totals = ['operating' => 0, 'investing' => 0, 'financing' => 0, 'unclassified' => 0];
+        $unclassifiedEntries = 0;
+
+        JournalEntry::query()
+            ->with(['lines.account:id,type,is_cash_equivalent,cash_flow_category'])
+            ->where('status', 'posted')
+            ->whereDate('entry_date', '>=', $from)
+            ->whereDate('entry_date', '<=', $to)
+            ->orderBy('id')
+            ->chunk(200, function ($entries) use (&$totals, &$unclassifiedEntries) {
+                foreach ($entries as $entry) {
+                    $cashLines = $entry->lines->filter(fn ($line) => $line->account?->is_cash_equivalent);
+                    $cashMovement = (int) round($cashLines->sum(
+                        fn ($line) => ((float) $line->debit_base - (float) $line->credit_base) * 100,
+                    ));
+                    if ($cashMovement === 0) {
+                        continue;
+                    }
+
+                    $nonCashLines = $entry->lines
+                        ->reject(fn ($line) => $line->account?->is_cash_equivalent)
+                        ->filter(fn ($line) => (float) $line->debit_base !== 0.0 || (float) $line->credit_base !== 0.0);
+                    $categories = $nonCashLines
+                        ->pluck('account.cash_flow_category')
+                        ->filter(fn ($category) => is_string($category) && $category !== '')
+                        ->unique()
+                        ->values();
+                    $category = $categories->count() === 1
+                        && $nonCashLines->every(fn ($line) => $line->account?->cash_flow_category === $categories->first())
+                        ? $categories->first()
+                        : 'unclassified';
+                    $totals[$category] += $cashMovement;
+                    if ($category === 'unclassified') {
+                        $unclassifiedEntries++;
+                    }
+                }
+            });
+
+        $netChangeCents = array_sum($totals);
+        $money = fn (int $cents) => number_format($cents / 100, 2, '.', '');
+
+        return response()->json([
+            'data' => [
+                'from' => $from,
+                'to' => $to,
+                'opening_cash' => $money($openingCents),
+                'operating' => $money($totals['operating']),
+                'investing' => $money($totals['investing']),
+                'financing' => $money($totals['financing']),
+                'unclassified' => $money($totals['unclassified']),
+                'unclassified_entries' => $unclassifiedEntries,
+                'net_change' => $money($netChangeCents),
+                'closing_cash' => $money($openingCents + $netChangeCents),
+            ],
+        ]);
     }
 }

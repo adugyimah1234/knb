@@ -61,4 +61,9 @@ class JournalEntry extends Model
     {
         return $this->belongsTo(User::class, 'posted_by');
     }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(JournalEntryAttachment::class);
+    }
 }

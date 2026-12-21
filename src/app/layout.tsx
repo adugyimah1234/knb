@@ -19,7 +19,6 @@ import { cn } from '@/lib/utils'
 import './globals.css'
 import ScrollToTop from '@/components/layout/ScrollToTop'
 
-import DownloadButton from '@/components/layout/Download'
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -32,14 +31,12 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'AdminCN - Free Shadcn Admin Dashboard Template',
-  description:
-    'Build modern admin dashboards faster with AdminCN Free. A free shadcn admin dashboard template built with Tailwind CSS, featuring responsive layouts and essential pages.',
+  title: 'RetailPro | Store management',
+  description: 'Sales, stock, and store operations in one place.',
   metadataBase: new URL(`${process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'}`),
   openGraph: {
-    title: 'AdminCN - Free Shadcn Admin Dashboard Template',
-    description:
-      'Build modern admin dashboards faster with AdminCN Free. A free shadcn admin dashboard template built with Tailwind CSS, featuring responsive layouts and essential pages.',
+    title: 'RetailPro | Store management',
+    description: 'Sales, stock, and store operations in one place.',
     type: 'website',
     siteName: 'AdminCN',
     url: process.env.NEXT_PUBLIC_APP_URL,
@@ -49,15 +46,14 @@ export const metadata: Metadata = {
         type: 'image/png',
         width: 1200,
         height: 630,
-        alt: 'AdminCN - Free Shadcn Admin Dashboard Template'
+        alt: 'RetailPro store management dashboard'
       }
     ]
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'AdminCN - Free Shadcn Admin Dashboard Template',
-    description:
-      'Build modern admin dashboards faster with AdminCN Free. A free shadcn admin dashboard template built with Tailwind CSS, featuring responsive layouts and essential pages.'
+    title: 'RetailPro | Store management',
+    description: 'Sales, stock, and store operations in one place.'
   }
 }
 
@@ -78,7 +74,6 @@ const RootLayout = ({ children }: Readonly<{ children: ReactNode }>) => {
 
         <ScrollToTop />
 
-        <DownloadButton />
       </body>
     </html>
   )

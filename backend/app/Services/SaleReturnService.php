@@ -252,11 +252,12 @@ class SaleReturnService
                 ->where('status', '!=', 'completed')
                 ->exists();
             if ($allReturnRefundsCompleted) {
-                $saleReturn->update(['status' => 'completed']);
+                $saleReturn->update(['status' => 'completed', 'completed_at' => now()]);
                 if ($saleReturn->refunds()->where('method', 'loyalty_points')->exists()) {
                     $loyaltyService->reinstateRedeemedPoints($sale);
                 }
                 $loyaltyService->reverseForRefund($lockedRefund);
+                app(AccountingPostingService::class)->recordCompletedSaleReturn($saleReturn->refresh());
             }
 
             $refundedCents = (int) round((float) Refund::query()

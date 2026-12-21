@@ -11,6 +11,7 @@ class ChannelWebhookDelivery extends Model
         'channel_webhook_subscription_id',
         'event_id',
         'event',
+        'topic',
         'payload',
         'attempt_count',
         'response_status',

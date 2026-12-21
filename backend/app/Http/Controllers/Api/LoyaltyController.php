@@ -52,6 +52,22 @@ class LoyaltyController extends Controller
         ]);
     }
 
+    public function posSummary(Customer $customer): JsonResponse
+    {
+        $settings = LoyaltyProgramSetting::query()->findOrFail(1);
+        $account = LoyaltyAccount::query()
+            ->where('customer_id', $customer->id)
+            ->first();
+
+        return response()->json([
+            'data' => [
+                'is_enabled' => $settings->is_enabled,
+                'redemption_points_per_base_currency' => $settings->redemption_points_per_base_currency,
+                'points_balance' => $account?->points_balance ?? '0.000',
+            ],
+        ]);
+    }
+
     public function adjust(Request $request, Customer $customer, LoyaltyService $loyaltyService): JsonResponse
     {
         $data = $request->validate([

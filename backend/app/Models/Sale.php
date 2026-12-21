@@ -24,6 +24,7 @@ class Sale extends Model
         'external_order_id',
         'external_payload_hash',
         'customer_id',
+        'coupon_id',
         'customer_name',
         'customer_phone',
         'customer_email',
@@ -82,6 +83,11 @@ class Sale extends Model
         return $this->belongsTo(Customer::class);
     }
 
+    public function coupon(): BelongsTo
+    {
+        return $this->belongsTo(Coupon::class);
+    }
+
     public function location(): BelongsTo
     {
         return $this->belongsTo(StoreLocation::class, 'store_location_id');
@@ -115,5 +121,20 @@ class Sale extends Model
     public function offlineStockConflicts(): HasMany
     {
         return $this->hasMany(OfflineStockConflict::class);
+    }
+
+    public function addresses(): HasMany
+    {
+        return $this->hasMany(SaleAddress::class);
+    }
+
+    public function notes(): HasMany
+    {
+        return $this->hasMany(SaleNote::class);
+    }
+
+    public function statusEvents(): HasMany
+    {
+        return $this->hasMany(SaleStatusEvent::class);
     }
 }

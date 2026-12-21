@@ -7,6 +7,7 @@ use App\Models\InventoryTransfer;
 use App\Models\ProductVariant;
 use App\Models\StoreLocation;
 use App\Services\InventoryStockService;
+use App\Services\AccountingPostingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -209,7 +210,11 @@ class InventoryTransferController extends Controller
                     $quantityMilli,
                     $item->product_variant_id,
                 );
-                $item->update(['dispatched_quantity' => $stockService->formatMilli($quantityMilli)]);
+                $unitCostSnapshot = $stockService->unitCost($product, $item->product_variant_id);
+                $item->update([
+                    'dispatched_quantity' => $stockService->formatMilli($quantityMilli),
+                    'unit_cost_snapshot' => $unitCostSnapshot,
+                ]);
                 $stockService->recordMovement(
                     $product,
                     $request->user()->id,
@@ -220,6 +225,7 @@ class InventoryTransferController extends Controller
                     'Dispatched to '.$transfer->toLocation()->value('name'),
                     $balance,
                     $item->product_variant_id,
+                    $unitCostSnapshot,
                 );
             }
 
@@ -239,6 +245,7 @@ class InventoryTransferController extends Controller
         Request $request,
         InventoryTransfer $inventoryTransfer,
         InventoryStockService $stockService,
+        AccountingPostingService $accountingPostingService,
     ): JsonResponse {
         $data = $request->validate([
             'items' => ['required', 'array', 'min:1', 'max:100'],
@@ -254,7 +261,7 @@ class InventoryTransferController extends Controller
             'discrepancy_notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $transfer = DB::transaction(function () use ($request, $inventoryTransfer, $data, $stockService) {
+        $transfer = DB::transaction(function () use ($request, $inventoryTransfer, $data, $stockService, $accountingPostingService) {
             $transfer = InventoryTransfer::query()->lockForUpdate()->findOrFail($inventoryTransfer->id);
             if ($transfer->status !== 'in_transit') {
                 throw ValidationException::withMessages(['status' => ['Only in-transit transfers can be received.']]);
@@ -329,6 +336,9 @@ class InventoryTransferController extends Controller
                     'received_at' => now(),
                     'discrepancy_notes' => $data['discrepancy_notes'] ?? null,
                 ]);
+                if ($outstanding->isNotEmpty()) {
+                    $accountingPostingService->recordInventoryTransferVariance($transfer->fresh());
+                }
             }
 
             return $transfer->refresh();

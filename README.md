@@ -1,301 +1,127 @@
-<p align="center">
-   <a href="https://shadcnstudio.com/templates/admin-dashboard-free/admincn" target="_blank">
-      <img src="https://cdn.shadcnstudio.com/ss-assets/logo/logo.png" alt="admincn-logo" width="32px" height="32px">
-   </a>
-</p>
+# RetailPro Cloud
 
-<h1 align="center">
-   <a href="https://shadcnstudio.com/templates/admin-dashboard-free/admincn" target="_blank" align="center">
-      AdminCN - Free Shadcn Admin Dashboard Template
-   </a>
-</h1>
+RetailPro Cloud is a single-business provisions-store management workspace with multiple stock locations. The Next.js dashboard provides a live sales, stock, and transaction overview; a Laravel 12 API is the source of truth for staff authentication, products, stock movements, checkout, customers, tax settings, reports, and marketplace orders.
 
-<p align="start">AdminCN Free is a responsive Next.js admin dashboard template built with Shadcn UI and Tailwind CSS. It ships with an orders dashboard, Mail, Calendar & Users apps, authentication pages, form layouts, data tables, and 1000+ component variants to help you build your next admin panel faster.</p>
+## Run locally
 
-![GitHub](https://img.shields.io/github/license/shadcnstudio/shadcn-nextjs-admincn-admin-template-free) ![GitHub issues](https://img.shields.io/github/issues/shadcnstudio/shadcn-nextjs-admincn-admin-template-free) ![GitHub closed issues](https://img.shields.io/github/issues-closed/shadcnstudio/shadcn-nextjs-admincn-admin-template-free) ![Twitter Follow](https://img.shields.io/twitter/follow/ShadcnStudio?style=social)
+Requirements: Node.js 22+, pnpm, PHP 8.2+, Composer, MySQL 8+, and PHP's PDO MySQL extension. PDO SQLite is only needed for the current fast test suite and the future desktop application's separate local database.
 
-<kbd>[![AdminCN Free - Demo Screenshot](https://cdn.shadcnstudio.com/ss-assets/landing-page/admin-dashboard-page/admin-dashboard-detail-page/admincn-free/readme-image.png)](https://shadcn-nextjs-admincn-admin-template-free.vercel.app/dashboard/orders)</kbd>
+### Laravel API
 
-## Introduction 📊
-
-AdminCN Free is built with Next.js, Shadcn UI, and Tailwind CSS, offering a production-ready admin dashboard to kickstart your next project. It includes an orders dashboard, Mail, Calendar & Users apps, authentication pages, form layouts, form validation, and a data table.
-
-[View Demo](https://shadcn-nextjs-admincn-admin-template-free.vercel.app/dashboard/orders)
-
-[View Documentation](https://shadcnstudio.com/docs/documentation-admin/getting-started)
-
-<p>
-   Supported by
-   <a href="https://shadcnstudio.com" target="_blank">
-      Shadcn Studio
-   </a>
-   , with a commitment to empowering the open-source community.
-</p>
-
-## Key Features ✨
-
-- **Orders Dashboard** - Ready-to-use dashboard layout with statistics, charts, and widgets
-- **Apps** - Mail, Calendar, and Users apps out of the box
-- **Authentication Pages** - Login, Register, Forgot Password, Verify Email, Reset Password, and Two Steps Verification
-- **Forms & Tables** - Vertical & Horizontal form layouts, form validation, and a data table
-- **Built with Next.js** - App Router based, fast, SEO-friendly React framework
-- **Tailwind CSS v4** - Easy theming and utility-based styling
-- **Responsive & Mobile-First** - Designed to look great on all devices
-- **1000+ Shadcn Component Variants** - Statistics, charts, and widgets included
-
-## Folder Structure
-
-```
-|-- public/                                    # Static assets served from the site root
-|   |-- images/                                # Public images, logos, and media
-|-- src/                                       # Application source code
-|   |-- app/                                   # Next.js App Router routes and layouts
-|   |   |-- favicon.ico                        # Browser favicon
-|   |   |-- globals.css                        # Tailwind CSS, CSS variables, and theme tokens
-|   |   |-- layout.tsx                         # Root layout, fonts, metadata, and providers
-|   |   |-- not-found.tsx                      # Custom 404 page
-|   |   |-- server/                            # Server Actions and server-only helpers
-|   |   |-- api/                               # Route handlers used by demo features
-|   |   |-- (pages)/                           # Admin shell routes with sidebar and header
-|   |   |   |-- dashboard/                      # Orders dashboard
-|   |   |   |-- apps/                           # Calendar, mail, users
-|   |   |   |-- pages/                          # Profile and settings
-|   |   |   |-- datatable/                      # Data table
-|   |   |   |-- forms/                          # Form layouts and validation
-|   |   |-- (blank)/                           # Routes without the admin shell
-|   |   |   |-- pages/auth/                     # Authentication screens
-|   |   |   |-- pages/misc/                     # Error page
-|   |-- assets/                                # Local data files, SVGs, and static helpers
-|   |   |-- data/                               # Constants and option data
-|   |   |-- svg/                                # SVG assets used by the UI
-|   |-- components/                            # Shared React components
-|   |   |-- layout/                             # Sidebar, header, footer, and shell pieces
-|   |   |-- shared/                             # Shared UI components
-|   |   |-- ui/                                 # shadcn/ui primitives
-|   |   |-- Providers.tsx                       # App provider wrapper
-|   |   |-- ThemeProvider.tsx                   # Theme provider wrapper
-|   |-- configs/                               # Template configuration files
-|   |   |-- navConfig.tsx                       # Sidebar menu structure and icons
-|   |   |-- themeConfig.ts                      # Theme config
-|   |   |-- mailConfig.ts                       # Mail app config
-|   |-- fake-db/                               # Mock data used by demos before API integration
-|   |-- hooks/                                 # Reusable client hooks
-|   |-- lib/                                   # General utilities and shared helpers
-|   |-- types/                                 # Shared TypeScript interfaces and types
-|   |-- utils/                                 # Feature-specific helper functions
-|   |-- views/                                 # Page-level UI composed by route files
-|   |   |-- apps/                              # App view modules
-|   |   |-- dashboards/                        # Dashboard charts, statistics, and widgets
-|   |   |-- datatables/                        # Data table views
-|   |   |-- forms/                             # Form layout and validation views
-|   |   |-- pages/                             # Auth, misc, profile, and settings views
-|-- .env.example                               # Environment variable reference
-|-- components.json                            # shadcn/ui aliases and registry config
-|-- eslint.config.mjs                          # ESLint configuration
-|-- next.config.ts                             # Next.js configuration
-|-- package.json                               # Scripts and dependencies
-|-- postcss.config.mjs                         # Tailwind CSS v4 PostCSS setup
-|-- tsconfig.json                              # TypeScript compiler and path aliases
-|-- vercel.json                                # Vercel deployment configuration
+```powershell
+cd backend
+Copy-Item .env.example .env
 ```
 
-**Key UI Sections**
+Create an empty MySQL database (use the same database name that you set as `DB_DATABASE` in `.env`):
 
-- **Dashboard** - Orders overview with statistics, charts, and widgets
-- **Apps** - Mail, Calendar, and Users management
-- **Authentication** - Login, Register, and account recovery flows
-- **Forms & Tables** - Layouts, validation, and data table views
-- **User Pages** - Profile and account settings
+```powershell
+mysql -h 127.0.0.1 -P 3307 -u root -p -e "CREATE DATABASE retailpro CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+```
 
----
+Set `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` in `backend/.env` to match your MySQL server. This machine's MySQL server uses port `3307`; the checked-in `.env.example` now reflects that. Set `RETAILPRO_SEED_ADMIN_EMAIL`, `RETAILPRO_SEED_ADMIN_NAME`, and a unique `RETAILPRO_SEED_ADMIN_PASSWORD` of at least 16 characters. `php artisan migrate --seed` creates the administrator, RBAC records, and editable Ghana standard tax-rate defaults; it does not add sample products or sales. Configure `MARKETPLACE_API_KEY` before connecting the website, and set `API_ALLOWED_ORIGINS` to the comma-separated dashboard and website origins.
 
-## What's Included 📦
+```powershell
+composer install
+php artisan key:generate
+php artisan migrate --seed
+php artisan serve --host 127.0.0.1 --port 8000
+```
 
-- Dashboard
-  - Orders Dashboard
-- Apps
-  - Mail
-  - Calendar
-  - Users
-- Pages
-  - User Settings
-  - User Profile
-  - Login Page
-  - Register Page
-  - Forgot Password Page
-  - Verify Email Page
-  - Reset Password Page
-  - Two Steps Verification Page
-  - Error Page
-- Forms & Tables
-  - Form Layouts
-  - Form Validation
-  - Data Table
-- Components
-  - 1000+ Shadcn Component Variants
-  - Statistics, Charts & Widgets
-- Miscellaneous
-  - Menu Levels
-  - Support
-  - Documentation
+The seeder creates the configured active admin account, reusable RBAC defaults, and standard Ghana VAT defaults: NHIL 2.5%, GETFund Levy 2.5%, and VAT 15%. GRA says these are calculated independently on the same base under the VAT reforms effective 1 January 2026. The rate records are created only when their codes do not already exist, so rerunning the seeder preserves administrator edits. They remain editable in Settings and must be assigned to applicable products; exempt and zero-rated products should be configured accordingly. Source: [Ghana Revenue Authority – VAT reforms](https://gra.gov.gh/domestic-tax/tax-types/vat/). The seeder never resets an existing account's password or activates a deactivated account. Confirm the Laravel health endpoint responds at `http://127.0.0.1:8000/up`; it does not require authentication. Do not create a SQLite database for the backend server.
 
-## What's in Premium Version 💎
+The current PHPUnit configuration uses an in-memory SQLite database for fast isolated tests. Run it from `backend` with `php vendor\phpunit\phpunit\phpunit`. Use a separate MySQL test database when validating MySQL-specific behavior; never point tests at a database containing data you need.
 
-| Feature Area         | Admin Free                                                                                              | Admin Pro                                                                                                                                                                                                                                                                                |
-| -------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dashboard Demo       | [AdminCN Free Dashboard](https://shadcn-nextjs-admincn-admin-template-free.vercel.app/dashboard/orders) | [AdminCN Pro Dashboard](https://shadcn-nextjs-admincn-admin-template.vercel.app/dashboard/orders)                                                                                                                                                                                        |
-| Get Dashboard        | [Download](https://shadcnstudio.com/templates/admin-dashboard-free/admincn)                             | [Purchase](https://shadcnstudio.com/#pricing)                                                                                                                                                                                                                                            |
-| Features             | Theme Toggle, Limited functionality without state management, Limited pages version, static data        | Theme Toggle, Theme Customizer, More functionality with Zustand state management, More pages versions, Multiple variants of components and pages, data with dynamic state/fake-db                                                                                                        |
-| Dashboard            | Orders dashboard                                                                                        | Sales, Finance, Logistics, Productivity, Campaign, Analytics, Payments, eCommerce, Orders dashboards                                                                                                                                                                                     |
-| Dashboard Layouts    | —                                                                                                       | Horizontal Layout, Full Navbar Layout, Split Layout, Icon Menu Layout, Paper Layout                                                                                                                                                                                                      |
-| Apps                 | Mail, Calendar, Users                                                                                   | Mail, Chat, Kanban, Calendar, Contact, Users, Roles & Permissions                                                                                                                                                                                                                        |
-| Full Apps Template   | —                                                                                                       | [PropXYZ](https://shadcn-nextjs-propxyz-admin-template.vercel.app/), [CommerceO](https://shadcn-nextjs-commerceo-admin-template.vercel.app/), [Calendrix](https://shadcn-nextjs-calendrix-app-template.vercel.app/), [Promptly](https://shadcn-nextjs-promptly-app-template.vercel.app/) |
-| Landing Page         | —                                                                                                       | ✅                                                                                                                                                                                                                                                                                       |
-| User Settings        | General, Workspace                                                                                      | General, Notifications, Integrations, Members, Security, Billing, Workspace                                                                                                                                                                                                              |
-| User Profile         | Profile, Connections                                                                                    | Profile, Connections, Teams, Projects                                                                                                                                                                                                                                                    |
-| Pricing              | —                                                                                                       | ✅                                                                                                                                                                                                                                                                                       |
-| FAQ                  | —                                                                                                       | ✅                                                                                                                                                                                                                                                                                       |
-| Onboarding           | —                                                                                                       | 2 Variants                                                                                                                                                                                                                                                                               |
-| Authentication Pages | Login, Register, Forgot Password, Verify Email, Reset Password, Two Steps - All pages have 1 Variant    | Login , Register , Forgot Password , Verify Email , Reset Password , Two Steps - All pages have 3 Variants                                                                                                                                                                               |
-| Error Pages          | 1 Variant                                                                                               | 4 Variants                                                                                                                                                                                                                                                                               |
-| Empty State Pages    | —                                                                                                       | 2 Variants                                                                                                                                                                                                                                                                               |
-| Form Layouts         | Vertical, Horizontal                                                                                    | Vertical, Horizontal, Sticky with more forms & variants                                                                                                                                                                                                                                  |
-| Form Validation      | ✅                                                                                                      | Included, with more forms & variants                                                                                                                                                                                                                                                     |
-| Form Wizard          | —                                                                                                       | Icons stepper, Number stepper                                                                                                                                                                                                                                                            |
-| Data Table           | ✅                                                                                                      | Included with more variants                                                                                                                                                                                                                                                              |
+### Optional Redis for cache and queues
 
-## 🚀 Quick Start
+MySQL remains the source of truth. Redis can be enabled for Laravel cache and queued jobs once a Redis server and PHP's `phpredis` extension are available. For local development with Docker Desktop, start Docker and run:
 
-### Prerequisites
+```powershell
+docker run --name retailpro-redis --restart unless-stopped -p 127.0.0.1:6379:6379 -v retailpro-redis-data:/data -d redis:7-alpine redis-server --appendonly yes
+```
 
-- Node.js 18, 20, or 22+
-- pnpm (recommended) or npm
+In `backend/.env`, set `REDIS_CLIENT=phpredis`, `CACHE_STORE=redis`, and `QUEUE_CONNECTION=redis`; keep `REDIS_HOST=127.0.0.1` and `REDIS_PORT=6379`. Check the PHP extension with `php -m | Select-String redis`, then verify connectivity with `php artisan cache:clear` and run a worker using `php artisan queue:work redis --tries=3 --backoff=5`. Do not switch production queues until the Redis service, PHP extension, worker supervision, persistence, and failure/retry behavior are validated. Database-backed cache and queues remain the local defaults until then.
 
-### Installation
+### Dashboard
 
-1. **Install dependencies:**
+From the repository root:
 
-   ```bash
-   pnpm install
-   ```
+```powershell
+Copy-Item .env.example .env.local
+pnpm install --frozen-lockfile
+pnpm dev
+```
 
-2. **Start the development server:**
+The default API URL is `http://127.0.0.1:8000/api`; override it with `NEXT_PUBLIC_API_URL` in `.env.local`. Open `http://localhost:3000/pages/auth/login` and sign in with the seeded staff account. Dashboard access requires a valid API token.
 
-   ```bash
-   pnpm dev
-   ```
+The authenticated Reports screen at `/reports` summarizes date-filtered sales, tax, cashier totals, top products, low stock, and products expiring within 30 days.
 
-   The site will be available at `http://localhost:3000`
+The Accounting screen at `/accounting` shows the income statement, balance sheet, and trial balance; lets authorized staff maintain ledger accounts and fiscal periods; creates and posts balanced journal drafts; configures automatic posting rules; and retries pending accounting events. Its Revaluation & tax tab prepares independently approvable foreign-currency revaluation journals, compares inventory at current cost with configured ledger balances, saves inventory accounts for scheduled daily checks, and summarizes sales tax and completed return credits. Its Payables & assets tab creates supplier bills from goods receipts, supports independent bill approval and settlement, shows AP aging, registers and approves fixed assets, and runs month-end depreciation. The Recurring & year-end tab manages journal schedules, generates due drafts, and prepares year-end closing journals that must be independently posted before a fiscal year is closed. Journal entries can also hold PDF/image supporting documents. The Bank reconciliation tab links ledger accounts, imports CSV/OFX statements, matches statement lines to posted entries, and reconciles verified statements. Tax reports do not submit returns to GRA.
 
-3. **Build for production:**
+Administrators use the same login and open `/settings` to prepare the operation: create or deactivate staff accounts, set initial passwords, maintain employee profiles and departments, assign primary and additional roles, configure role permissions, and manage store locations, tax rates, currencies, and exchange-rate history. New staff passwords must be at least 12 characters. Confirm tax rates with the business accountant or GRA; E-VAT submission remains a manual external process until official integration details are provided.
 
-   ```bash
-   pnpm build
-   ```
+## API
 
-4. **Preview the production build:**
+All staff routes use Laravel Sanctum bearer tokens. Sign in with `POST /api/auth/login`; send the returned token as `Authorization: Bearer <token>`. `POST /api/auth/logout` revokes the current token. Staff accounts are created by an administrator; public staff registration is disabled.
 
-   ```bash
-   pnpm start
-   ```
+## Data model and modules
 
-## 🧞 Available Commands
+The Laravel backend uses MySQL and serves one business per installation; it has no SaaS subscriptions, billing plans, or tenant accounts. The future desktop app is planned to use a separate local SQLite database for offline order queuing and synchronization to the backend when online; that sync workflow is not implemented yet. Optional store locations are branches or warehouses within the same business. The schema covers configurable RBAC, catalog/e-commerce, inventory batches and locations, procurement, sales/refunds, delivery, workforce, finance, and provider integrations. See [backend/docs/DATA_MODEL.md](./backend/docs/DATA_MODEL.md) for table groups, relationships, configuration boundaries, and migration notes.
 
-The template comes with several pre-configured scripts to help you with development, building, and maintaining your project. All scripts can be run using your package manager of choice (npm, pnpm, yarn, or bun) from the root of the project.
+Role permissions use slugs such as `inventory.stock.update`. Admins can inspect and enable modules, inspect/create roles, grant/revoke permissions, and assign roles through `/api/admin/modules`, `/api/admin/permissions`, `/api/admin/roles`, and the corresponding role/user update routes. Disabled modules deny all their API permissions; the administration module cannot be disabled through the API. Login and `/api/auth/me` responses include active roles and permissions for permission-aware navigation. Seed reusable defaults with `php artisan db:seed --class=RbacSeeder`; it adds baseline grants without removing custom grants or changing module enablement.
 
-| Command       | Action                                                                                                                                 |
-| :------------ | :------------------------------------------------------------------------------------------------------------------------------------- |
-| `dev`         | Starts the Astro development server with hot-reload enabled. Your application will be available at http://localhost:3000/              |
-| `build`       | Creates an optimized production build of your application. This command generates static files and optimizes your code for deployment. |
-| `start`       | Preview production site locally. Use this to test your production build locally before deploying.                                      |
-| `lint`        | Runs ESLint to check your code for potential errors and code quality issues. This helps maintain clean and consistent code.            |
-| `lint:fix`    | Runs ESLint and automatically fixes problems where possible.                                                                           |
-| `format`      | Formats all files using Prettier to ensure consistent code style.                                                                      |
-| `clean`       | Cleans the project by removing temporary files and build artifacts.                                                                    |
-| `check-types` | Checks TypeScript types to catch type errors before building or deploying.                                                             |
+| Area | Routes |
+| --- | --- |
+| Account | `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` |
+| Dashboard | `GET /dashboard` |
+| Products | `GET, POST /products`, `GET, PUT, PATCH, DELETE /products/{id}` |
+| Inventory | `GET /inventory/stock`, `GET /inventory/movements`, `POST /inventory/adjustments`, `/inventory/transfers`, `/inventory/stock-counts` |
+| Locations | `GET, POST /locations`, `PATCH /locations/{id}` |
+| Administration | `/staff`, `/employees`, `/departments`, `/admin/roles`, `/admin/roles/{id}/permissions`, `/admin/users/{id}/roles`, `/admin/modules` |
+| Checkout and offline sync | `GET, POST /sales`, `GET /sales/{id}`, `POST /sales/{id}/cancel`, `POST /sales/{id}/returns`, `POST /refunds/{id}/complete`, `GET /pos/bootstrap`, `POST /sync/offline-sales` |
+| Customers and staff | `/customers` and administrator-managed `/staff` |
+| Workforce | `/departments`, `/employees`, `/attendance`, `POST /attendance/clock-in`, `POST /attendance/clock-out` |
+| Scheduling and leave | `/shifts`, `/shift-assignments`, `/leave-types`, `/leave-requests`, `POST /leave-requests/{id}/review` |
+| Suppliers and purchasing | `/suppliers`, `/purchase-orders`, `/purchase-orders/{id}/send`, `/purchase-orders/{id}/receive` |
+| Delivery | `GET /delivery/riders`, `PATCH /sales/{id}/delivery`, `POST /sales/{id}/mark-paid` |
+| Returns and refunds | `POST /sales/{id}/returns`, `POST /refunds/{id}/complete` |
+| Cashier shifts | `GET, POST /cashier-shifts`, `POST /cashier-shifts/{id}/close`, `POST /cashier-shifts/{id}/movements` |
+| Tax and reports | `/tax-rates`, `GET /reports/sales`, `GET /reports/inventory` |
+| GRA E-VAT submission readiness | `POST /sales/{id}/tax-submissions`, `GET /tax-submissions`, `POST /tax-submissions/{id}/submit` |
+| Website | `GET /marketplace/products`, `POST /marketplace/orders`, `GET /marketplace/orders/{trackingToken}` |
+| Admin integrations and notifications | `/admin/integrations`, `/admin/integrations/{id}/send-test-email`, `/admin/notification-templates`, `/admin/notifications`, `POST /admin/notifications/{id}/retry`, `POST /admin/notifications/{id}/refresh-sms-status` |
+| Online payments | `POST /marketplace/orders/{trackingToken}/payment`; public provider callbacks at `/webhooks/payments/{paystack|hubtel_checkout}/{code}` |
 
-## 🌐 Deployment
+Inventory balances are maintained per product and location, while `products.stock` remains a synchronized aggregate for existing clients. The migration backfills existing stock into the active primary location. POS, marketplace checkout, returns, purchase receipts, and adjustments update the selected location balance and aggregate together. Purchase receipts create GRN records. Transfers move through requested, approved (source quantity reserved), in-transit (dispatched stock leaves the source), and received; partial receipts and documented discrepancies are supported. Movement history records the location and post-movement balance.
 
-Check out our [Deployment docs](https://shadcnstudio.com/docs/documentation-admin/deployment)
+POS sales lock product rows, validate available stock at the selected location, calculate configured per-product tax rates, reconcile cash/mobile-money/card or split-payment totals, save invoice lines, and write inventory movements in one database transaction. Inventory adjustment types enforce their direction: purchases and returns add stock; damage and expiry remove stock; general adjustments may go either way. Marketplace routes require the `X-Marketplace-Key` header and are disabled until `MARKETPLACE_API_KEY` is configured. Website orders reduce available stock at the primary location and receive a tracking token; cancelling a pending order restores stock once. Delivery updates must follow `pending → packed → out_for_delivery → delivered`.
 
-## Documentation 📚
+The staff sales register at `GET /api/sales` supports `q`, `status`, `source`, `delivery_status`, `from`, and `to` filters. `GET /api/sales/{id}` includes sale items, payment tenders, return history, and refund status. Delivery staff can fetch active riders from `GET /api/delivery/riders`; returns are created at `POST /api/sales/{id}/returns` and pending refunds are completed through `POST /api/refunds/{id}/complete`.
 
-For comprehensive documentation, please visit [shadcn/studio documentation](https://shadcnstudio.com/docs/documentation-admin/introduction).
+POS clients bootstrap a server-stored catalog snapshot through authenticated `GET /api/pos/bootstrap`. Offline sync sends its `catalog_snapshot_id`, a stable UUID `client_order_id`, item IDs/quantities, the client completion timestamp, and actual payment lines to `POST /api/sync/offline-sales`. The server uses the saved snapshot prices and tax rules, so later catalog changes do not reprice a completed offline sale. It records the sale once even if current location stock is insufficient, allows the resulting balance to go negative, and creates a reviewable stock-conflict record. Replaying the same payload returns the original sale and conflicts; reusing the UUID with different details returns `409`. Managers can review and resolve exceptions through `/api/inventory/offline-conflicts`; resolving an exception records the review note and does not silently alter stock. The separate desktop SQLite queue and its user interface are still client work.
 
-## Changelog 📆
+Staff can create partial returns against paid POS sales or verified online paid sales. Returned quantities cannot exceed the original sale after accounting for earlier returns. Each line records whether goods are restocked. Manual refund completion records a transfer that staff confirms already occurred. Paystack online refunds are initiated through the Paystack Refund API when the refund is completed; provider-pending refunds remain pending until provider settlement is confirmed. Hubtel refunds are explicitly blocked until the merchant refund API is confirmed. Paystack and Hubtel completion remain provider-specific.
 
-Please refer to the [CHANGELOG file](CHANGELOG.md). We will add a detailed release notes to each new release.
+Cashiers must open a shift before completing POS sales. Cash payments, completed cash refunds, and recorded drawer cash-in/cash-out movements are attributed to the shift. Closing records the counted cash, expected cash, variance, and closing user; expected cash is opening float plus cash sales and cash-in, less cash refunds and cash-out. Cashiers can view and close only their own shifts; managers and administrators can review and close any shift.
 
-## License &copy;
+Employee profiles and departments are managed separately from staff login accounts. Admins/managers can link profiles to existing users and maintain department, job, employment, pay, and emergency-contact details. Managers create shift definitions, assign active staff, and review schedules; overlapping shifts are rejected, including overnight shifts. Employees can view their own schedule. Staff clock in/out for themselves; managers/admins can review attendance records. Duplicate open attendance records are prevented, scheduled shifts can be linked to clock-ins, and worked minutes are calculated server-side from clock times less recorded breaks.
 
-- Copyright © [ShadcnStudio](https://shadcnstudio.com/)
-- Licensed under [MIT](LICENSE)
-- All our free items are Open Source and licensed under MIT. You can use our free items for personal as well as commercial purposes. We just need attribution from your end. Copy the link below and paste it in the footer of your web application or project.
-  ```html
-  <a href="https://shadcnstudio.com/">ShadcnStudio</a>
-  ```
+Managers configure active leave types and review staff leave requests. Staff submit requests for inclusive calendar-date ranges; overlapping pending or approved leave is rejected, and managers cannot approve their own request. Annual leave allowances are stored on leave types for policy visibility; automatic accrual, balance tracking, and payroll deductions are not implemented.
 
----
+API responses use a `data` envelope. Validation errors use Laravel's standard `422` response. List endpoints accept `per_page` from 1 to 100 (default 25); malformed filters and invalid sales date ranges return `422`. Bearer tokens expire after eight hours by default; change `SANCTUM_EXPIRATION` to adjust the lifetime. Staff account management is admin-only, while catalog, inventory, supplier, purchase, tax, report, and delivery operations are restricted by their assigned permissions. Deactivated accounts lose their existing tokens.
 
-<br />
+Products support SKU/barcode lookup, units of measure, expiry dates, and per-product tax settings. Stock counts capture location-specific quantities, require every line to be counted, and post variances only after approval by a different authorized user. Check `/api/reports/sales` for daily totals, cashier performance, top products, and tax collected; `/api/reports/inventory` and `/api/dashboard` expose low-stock and near-expiry warnings.
 
-<a href="https://shadcnstudio.com" target="_blank">
-  <img src="https://cdn.shadcnstudio.com/ss-assets/smm/marketing/shadcn-studio-smm-banner.png" alt="shadcn/studio banner" width="1200">
-</a>
+The API is implemented in [backend/routes/api.php](./backend/routes/api.php). Generate the complete route list with `php artisan route:list --path=api` from the backend directory. Run the focused API suite from `backend` with `php vendor\phpunit\phpunit\phpunit tests\Feature\RetailApiTest.php`.
 
-<p>
-   <a href="https://shadcnstudio.com" target="_blank">
-      shadcn/studio
-   </a>
-   is an open-source collection of copy-and-paste shadcn components, blocks, and templates - paired with a powerful theme generator & AI Tools to craft, customize, and ship faster. 🚀
-</p>
+## Payment and messaging integrations
 
-## Overview 🌏
+Administrators with integration permissions configure providers through `/api/admin/integrations`. Create an integration with a unique `code`, `name`, `driver`, `credentials`, and provider-specific `configuration`; secrets are encrypted at rest and never returned by the API. Enable the integration and optionally make it the default for its category. Updates can replace individual credentials or clear selected fields.
 
-**This isn&apos;t a traditional component library or a replacement for Shadcn**. Instead, it&apos;s a unique collection offers customizable variants of components, blocks, and templates. Preview, customize, and copy-paste them into your apps with ease.
+- Paystack (`driver: paystack`): configure `secret_key` and `public_key`; checkout uses GHS pesewas and requires the buyer's email. Register the integration response's `webhook_url` in the Paystack dashboard as its webhook URL. A customer redirect is not proof of payment: the webhook signature and Paystack's server-side transaction verification are checked before the sale is marked paid.
+- Hubtel Checkout (`driver: hubtel_checkout`): configure `api_id` and `api_key`, plus `configuration.collection_account`, `return_url`, and `cancellation_url`. The callback URL is provided by the integration response. Hubtel production callbacks are not trusted as proof of payment; the backend reconciles the reference with Hubtel's transaction-status API before settlement. Configure source-IP allowlisting at the public ingress/network layer using Hubtel's current guidance.
+- Hubtel SMS (`driver: hubtel_sms`): configure `client_id`, `client_secret`, and `configuration.sender_id` with an approved sender ID. Administrators can send a deliberate test message using `/api/admin/integrations/{id}/send-test-sms`; this sends a real SMS and may incur provider charges. Sent SMS records with a Hubtel message ID can be refreshed through `/api/admin/notifications/{id}/refresh-sms-status`; the provider result is stored as `delivery_status`, raw status, check time, and provider response in notification data.
+- SMTP email (`driver: smtp`): configure `host`, `port`, `username`, `password`, `encryption` (`tls`, `ssl`, or `none`), `from_address`, and `from_name` through `/api/admin/integrations`. SMTP secrets are encrypted at rest and never returned by the API. Test delivery through `/api/admin/integrations/{id}/send-test-email`; it sends a real email.
+- Customer notification templates: administrators manage templates with `/api/admin/notification-templates`. Create one template per channel (`sms` or `email`) for supported event codes `marketplace_order_created`, `payment_confirmed`, `delivery_packed`, `delivery_out_for_delivery`, and `delivery_delivered`. Variables are `{sale_number}`, `{customer_name}`, `{total}`, `{currency}`, and `{delivery_status}`; email templates also require a subject. Successful order creation, payment confirmation, and delivery transitions queue each configured channel through its enabled default provider. View delivery records at `/api/admin/notifications`; admins can retry failed messages at `/api/admin/notifications/{id}/retry`. Run `php artisan queue:work database --tries=3` to process the database queue.
 
-Building on the solid foundation of the Shadcn components & blocks, we&apos;ve enhanced it with custom-designed components & blocks to give you a head start. This allows you to craft, customize, and ship your projects faster and more efficiently.
-
-### Not a standard library, but a distribution of components
-
-Following the philosophy of Shadcn, shadcn/studio isn&apos;t a conventional &quot;install-from-NPM&quot; library. Rather, it&apos;s an open-source distribution of components designed for maximum adaptability. You can copy the code, modify styles, adjust logic, or integrate it with other tools—free from the limitations of typical libraries. This &quot;open code&quot; model empowers you to customize with confidence and creativity.
-
-## Why should I use shadcn/studio? 💡
-
-shadcn/ui aims to provide core components with a unique distribution system, allowing developers to copy and paste reusable, customizable UI elements directly into their codebase.
-
-While this approach offers flexibility and control, it comes with some limitations: a lack of diverse component variants examples, limited theme customization options, and limited pre-built blocks. Additionally, its extensive customization options, though powerful, can sometimes feel overwhelming, especially for those seeking a more guided or streamlined experience.
-
-## Community 🤝
-
-Join the shadcn/studio community to discuss the library, ask questions, and share your experiences:
-
-- 🐦 [Follow us on Twitter](https://x.com/ShadCNStudio)
-- 🎮 [Join us on Discord](https://discord.com/invite/kBHkY7DekX)
-
-## Credits 🤘
-
-We are grateful for the contributions of the open-source community, particularly:
-
-- [shadcn/ui](https://ui.shadcn.com/)
-- [tweakcn](https://tweakcn.com/) (Our Theme Generator is heavily inspired by tweakcn)
-
-These projects form the backbone of shadcn/studio, allowing us to build a powerful copy-and-paste components.
-
-## Useful Links 🎁
-
-- [Shadcn Blocks](https://shadcnstudio.com/blocks)
-- [Shadcn Templates](https://shadcnstudio.com/templates)
-- [Shadcn Admin Dashboard](https://shadcnstudio.com/templates/admin-dashboard)
-- [Shadcn Figma UI Kit](https://shadcnstudio.com/figma)
-- [Shadcn Theme Generator](https://shadcnstudio.com/theme-generator)
-- [Shadcn MCP Server](https://shadcnstudio.com/mcp)
-- [Shadcn IDE Extension](https://shadcnstudio.com/ide-extension)
-- [Shadcn Components](https://shadcnstudio.com/components)
-- [Shadcn Figma to Code](https://shadcnstudio.com/figma-plugin)
-
-## Social Media :earth_africa:
-
-- [x](https://x.com/ShadcnStudio)
-- [Discord](https://discord.com/invite/kBHkY7DekX)
-- [YouTube](https://www.youtube.com/@themeselection)
+Website checkout initialization uses `POST /api/marketplace/orders/{trackingToken}/payment` with the marketplace API key. Configure a reachable `APP_URL` for callbacks, a valid Laravel `APP_KEY`, and production provider credentials before enabling live checkout. Use provider sandbox/test mode during setup. Current scope includes online payment initialization, verified callbacks, queued SMS/email notifications, workforce profiles/scheduling/leave/attendance APIs, Paystack refunds, SMS delivery-status refresh, and an idempotent API endpoint for desktop offline-order sync. Ghana standard tax defaults (NHIL 2.5%, GETFund Levy 2.5%, VAT 15%) are seeded from current GRA guidance; they are editable and are not automatically attached to every product, since tax treatment varies by supply. GRA E-VAT payload drafts and submission records are available, but live submission is deliberately blocked until GRA supplies the official credentials and API specification. Hubtel automatic refunds, the desktop SQLite queue, and user-facing sync conflict resolution still require further implementation and requirements.

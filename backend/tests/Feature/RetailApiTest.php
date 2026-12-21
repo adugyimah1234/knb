@@ -29,6 +29,7 @@ use App\Models\User;
 use App\Services\HubtelSmsService;
 use App\Services\ChannelWebhookUrlPolicy;
 use App\Services\SmtpEmailService;
+use Database\Seeders\GhanaStandardTaxRatesSeeder;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -68,6 +69,80 @@ class RetailApiTest extends TestCase
             ->getJson('/api/dashboard')
             ->assertOk()
             ->assertJsonPath('data.transactionsToday', 0);
+    }
+
+    public function test_staff_password_reset_uses_configured_smtp_and_revokes_existing_tokens(): void
+    {
+        config(['retailpro.frontend_url' => 'https://dashboard.example.test']);
+        Mail::fake();
+        $user = User::factory()->create([
+            'email' => 'reset-me@example.test',
+            'password' => 'old-password',
+            'is_active' => true,
+        ]);
+        $user->createToken('existing-session');
+        ProviderIntegration::create([
+            'code' => 'password-reset-smtp',
+            'name' => 'Password reset SMTP',
+            'category' => 'email',
+            'driver' => 'smtp',
+            'credentials' => [
+                'host' => 'smtp.example.test',
+                'port' => '587',
+                'username' => 'retailpro',
+                'password' => 'smtp-test-secret',
+                'encryption' => 'tls',
+                'from_address' => 'accounts@example.test',
+                'from_name' => 'RetailPro Accounts',
+            ],
+            'is_enabled' => true,
+            'is_default' => true,
+        ]);
+
+        $this->postJson('/api/auth/forgot-password', [
+            'email' => $user->email,
+        ])->assertOk()
+            ->assertJsonPath('data.message', 'If an active staff account exists for that email, a password reset link has been sent.');
+
+        $resetPayload = null;
+        Mail::assertSent(CustomerNotificationMail::class, function (CustomerNotificationMail $mail) use (&$resetPayload, $user): bool {
+            preg_match('/reset-password\?reset=([A-Za-z0-9_-]+)/', $mail->messageBody, $matches);
+            $resetPayload = $matches[1] ?? null;
+
+            return $mail->hasTo($user->email) && is_string($resetPayload);
+        });
+        $this->assertNotNull($resetPayload);
+        $decoded = json_decode(base64_decode(strtr($resetPayload, '-_', '+/')), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame($user->email, $decoded['email']);
+
+        $this->postJson('/api/auth/reset-password', [
+            'email' => $decoded['email'],
+            'token' => $decoded['token'],
+            'password' => 'new-secure-password-2026',
+            'password_confirmation' => 'new-secure-password-2026',
+        ])->assertOk()
+            ->assertJsonPath('data.message', 'Your password has been reset. You can now sign in.');
+
+        $this->assertTrue(Hash::check('new-secure-password-2026', $user->refresh()->password));
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+        $this->postJson('/api/auth/login', [
+            'email' => $user->email,
+            'password' => 'old-password',
+        ])->assertUnprocessable();
+        $this->postJson('/api/auth/login', [
+            'email' => $user->email,
+            'password' => 'new-secure-password-2026',
+        ])->assertOk();
+    }
+
+    public function test_password_reset_request_does_not_disclose_unknown_staff_emails(): void
+    {
+        $this->postJson('/api/auth/forgot-password', [
+            'email' => 'unknown@example.test',
+        ])->assertOk()
+            ->assertJsonPath('data.message', 'If an active staff account exists for that email, a password reset link has been sent.');
+
+        $this->assertDatabaseCount('password_reset_tokens', 0);
     }
 
     public function test_integration_api_scopes_catalog_orders_and_stock_reservations_idempotently(): void
@@ -605,6 +680,129 @@ class RetailApiTest extends TestCase
         $this->assertSame(1, InventoryMovement::where('type', 'sale')->count());
     }
 
+    public function test_sales_list_supports_search_source_status_and_delivery_filters(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'manager']), 'sanctum');
+        $product = $this->product(stock: 5, price: '10.00');
+        $websiteSale = $this->postJson('/api/sales', [
+            'payment_method' => 'cash',
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+        ])->assertCreated()->json('data');
+        Sale::whereKey($websiteSale['id'])->update([
+            'source' => 'marketplace',
+            'external_order_id' => 'WEB-ORDER-314',
+            'delivery_status' => 'pending',
+        ]);
+        $this->postJson('/api/sales', [
+            'payment_method' => 'cash',
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+        ])->assertCreated();
+
+        $this->getJson('/api/sales?source=marketplace&status=paid&delivery_status=pending&q=WEB-ORDER-314')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.data')
+            ->assertJsonPath('data.data.0.id', $websiteSale['id'])
+            ->assertJsonPath('data.data.0.external_order_id', 'WEB-ORDER-314');
+    }
+
+    public function test_delivery_rider_list_is_limited_to_active_rider_accounts(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'manager']), 'sanctum');
+        $activeRider = User::factory()->create(['role' => 'rider', 'is_active' => true]);
+        User::factory()->create(['role' => 'rider', 'is_active' => false]);
+
+        $this->getJson('/api/delivery/riders')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $activeRider->id)
+            ->assertJsonPath('data.0.name', $activeRider->name)
+            ->assertJsonMissingPath('data.0.email');
+    }
+
+    public function test_admin_can_configure_compound_tax_rates_and_order(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']), 'sanctum');
+
+        $taxRate = $this->postJson('/api/tax-rates', [
+            'name' => 'Compound levy',
+            'code' => 'COMPOUND-LEVY',
+            'rate' => '2.500',
+            'is_compound' => true,
+            'position' => 3,
+        ])->assertCreated()
+            ->assertJsonPath('data.is_compound', true)
+            ->assertJsonPath('data.position', 3)
+            ->json('data');
+
+        $this->patchJson("/api/tax-rates/{$taxRate['id']}", [
+            'is_compound' => false,
+            'position' => 8,
+        ])->assertOk()
+            ->assertJsonPath('data.is_compound', false)
+            ->assertJsonPath('data.position', 8);
+    }
+
+    public function test_ghana_standard_tax_rates_are_seeded_and_remain_editable_after_reseeding(): void
+    {
+        $this->seed(GhanaStandardTaxRatesSeeder::class);
+
+        $this->assertDatabaseCount('tax_rates', 3);
+        $this->assertDatabaseHas('tax_rates', [
+            'code' => 'NHIL',
+            'name' => 'NHIL',
+            'rate' => '2.500',
+            'is_compound' => false,
+            'position' => 1,
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseHas('tax_rates', [
+            'code' => 'GETFUND',
+            'name' => 'GETFund Levy',
+            'rate' => '2.500',
+            'is_compound' => false,
+            'position' => 2,
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseHas('tax_rates', [
+            'code' => 'VAT',
+            'name' => 'VAT',
+            'rate' => '15.000',
+            'is_compound' => false,
+            'position' => 3,
+            'is_active' => true,
+        ]);
+
+        TaxRate::where('code', 'VAT')->update(['rate' => 12, 'is_active' => false]);
+        $this->seed(GhanaStandardTaxRatesSeeder::class);
+
+        $this->assertDatabaseCount('tax_rates', 3);
+        $this->assertDatabaseHas('tax_rates', [
+            'code' => 'VAT',
+            'rate' => '12.000',
+            'is_active' => false,
+        ]);
+    }
+
+    public function test_ghana_standard_tax_rates_apply_independently_to_the_same_base(): void
+    {
+        $this->seed(GhanaStandardTaxRatesSeeder::class);
+        $this->actingAs(User::factory()->create(['role' => 'manager']), 'sanctum');
+
+        $product = $this->product(stock: 5, price: '10.00');
+        $product->taxRates()->attach(TaxRate::orderBy('position')->pluck('id'));
+
+        $this->postJson('/api/sales', [
+            'payments' => [['method' => 'cash', 'amount' => '12.00']],
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+        ])->assertCreated()
+            ->assertJsonPath('data.subtotal', '10.00')
+            ->assertJsonPath('data.tax_total', '2.00')
+            ->assertJsonPath('data.total', '12.00')
+            ->assertJsonPath('data.items.0.tax_breakdown.0.amount', '0.25')
+            ->assertJsonPath('data.items.0.tax_breakdown.1.amount', '0.25')
+            ->assertJsonPath('data.items.0.tax_breakdown.2.amount', '1.50');
+    }
+
     public function test_offline_sale_sync_is_idempotent_and_rejects_reuse_with_different_details(): void
     {
         $cashier = User::factory()->create(['role' => 'manager']);
@@ -817,6 +1015,12 @@ class RetailApiTest extends TestCase
             ->assertJsonPath('data.status', 'pending')
             ->json('data');
         $this->assertSame('4.000', $product->refresh()->stock);
+
+        $this->getJson("/api/sales/{$sale['id']}")
+            ->assertOk()
+            ->assertJsonPath('data.returns.0.id', $firstReturn['id'])
+            ->assertJsonPath('data.returns.0.items.0.quantity', '1.000')
+            ->assertJsonPath('data.returns.0.refunds.0.status', 'pending');
 
         $this->postJson("/api/sales/{$sale['id']}/returns", [
             'reason' => 'over_return_attempt',
@@ -1482,6 +1686,9 @@ class RetailApiTest extends TestCase
             ->assertJsonPath('data.roles.0.slug', 'stock-auditor');
 
         $this->assertTrue($staff->fresh()->hasPermission('inventory.stock-counts.view'));
+        $this->getJson('/api/staff?role=cashier')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.roles.0.slug', 'stock-auditor');
     }
 
     public function test_changing_staff_default_role_preserves_additional_role_assignments(): void
@@ -2759,6 +2966,19 @@ class RetailApiTest extends TestCase
             ->assertJsonPath('data.exchange_rate', '15.00000000')
             ->json('data');
 
+        $dashboard = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/dashboard')
+            ->assertOk()
+            ->assertJsonPath('data.baseCurrency', 'GHS')
+            ->assertJsonPath('data.salesToday', 15)
+            ->assertJsonPath('data.weeklySalesTotal', 15)
+            ->assertJsonPath('data.topProducts.0.revenue', 15)
+            ->assertJsonPath('data.recentSales.0.amount', 1)
+            ->assertJsonPath('data.recentSales.0.currency', 'USD')
+            ->json('data');
+        $todaySales = collect($dashboard['weeklySales'])->firstWhere('day', now()->format('D'));
+        $this->assertSame(15.0, (float) $todaySales['total']);
+
         $this->assertDatabaseHas('sale_payments', [
             'sale_id' => $sale['id'],
             'currency_code' => 'GHS',
@@ -2840,7 +3060,12 @@ class RetailApiTest extends TestCase
 
         $cashier = User::factory()->create(['role' => 'cashier']);
         $this->actingAs($cashier, 'sanctum')
-            ->getJson("/api/customers/{$customer->id}/loyalty")
+            ->getJson("/api/pos/customers/{$customer->id}/loyalty")
+            ->assertOk()
+            ->assertJsonPath('data.is_enabled', false)
+            ->assertJsonPath('data.points_balance', '10.000')
+            ->assertJsonMissingPath('data.transactions');
+        $this->getJson("/api/customers/{$customer->id}/loyalty")
             ->assertForbidden();
         $this->postJson("/api/customers/{$customer->id}/loyalty/adjustments", [
             'points' => '1.000',
@@ -3190,6 +3415,7 @@ class RetailApiTest extends TestCase
                 'description' => 'Different payload',
             ])->assertUnprocessable()->assertJsonValidationErrors('Idempotency-Key');
 
+        $this->actingAs(User::factory()->create(['role' => 'manager']), 'sanctum');
         $this->postJson("/api/accounting/journals/{$entry['id']}/post", [])
             ->assertOk()
             ->assertJsonPath('data.status', 'posted');

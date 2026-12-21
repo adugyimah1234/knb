@@ -123,17 +123,17 @@ function getActiveBranchKeys(
 // A single navigable link inside the icon-mode flyout, at either nesting level.
 const FlyoutMenuLink = ({ item, isActive }: { item: MenuLeafSubItem; isActive: boolean }) => (
   <DropdownMenuItem
-    className={cn('justify-between gap-2', isActive && 'bg-primary/10 text-accent-foreground font-medium')}
+    className={cn('justify-between gap-2', isActive && 'bg-[#dce9fb] text-[#173c87] font-medium')}
     render={<Link href={item.href} target={item.target} />}
   >
     <span className='truncate'>{item.label}</span>
     <div className='flex items-center gap-2'>
       {item.badge && (
-        <span className={cn('bg-primary/10 ml-auto rounded-full px-1.5 text-xs font-normal', item.badgeClassName)}>
+        <span className={cn('bg-[#13a89e] ml-auto rounded-full px-1.5 text-xs font-normal text-white', item.badgeClassName)}>
           {item.badge}
         </span>
       )}
-      {isExternalLink(item.href) && <SquareArrowOutUpRightIcon className='ml-auto size-3.5 shrink-0 opacity-50' />}
+      {isExternalLink(item.href) && <SquareArrowOutUpRightIcon className='ml-auto size-3.5 shrink-0 text-[#526579]' />}
     </div>
   </DropdownMenuItem>
 )
@@ -160,7 +160,7 @@ const FlyoutMenuItem = ({
     <SidebarMenuItem>
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<SidebarMenuButton isActive={isChildActive} className='data-active:bg-primary/5!' />}
+          render={<SidebarMenuButton isActive={isChildActive} className='data-active:bg-[#dce9fb]!' />}
         >
           {Tag && <Tag />}
           <span className='min-w-0 flex-1 truncate'>{item.label}</span>
@@ -172,7 +172,7 @@ const FlyoutMenuItem = ({
             <DropdownMenuLabel className='text-foreground flex items-center gap-2 text-sm'>
               <span className='truncate'>{item.label}</span>
               {item.badge && (
-                <span className={cn('bg-primary/10 rounded-full px-1.5 text-xs font-normal', item.badgeClassName)}>
+                <span className={cn('bg-[#13a89e] rounded-full px-1.5 text-xs font-normal text-white', item.badgeClassName)}>
                   {item.badge}
                 </span>
               )}
@@ -185,7 +185,7 @@ const FlyoutMenuItem = ({
                     className={cn(
                       subItem.childItems.some(leaf =>
                         isLinkActive(leaf.href, leaf.activePath, pathname, searchParams)
-                      ) && 'bg-primary/10 text-accent-foreground font-medium'
+                      ) && 'bg-[#dce9fb] text-[#173c87] font-medium'
                     )}
                   >
                     <span className='truncate'>{subItem.label}</span>
@@ -235,7 +235,7 @@ const SidebarGroupedMenuItems = ({
   return (
     <SidebarGroup>
       {groupLabel && (
-        <SidebarGroupLabel className='text-sidebar-foreground/50 tracking-wider uppercase'>
+        <SidebarGroupLabel className='text-[#526579] tracking-wider uppercase'>
           {groupLabel}
         </SidebarGroupLabel>
       )}
@@ -277,7 +277,7 @@ const SidebarGroupedMenuItems = ({
                       <SidebarMenuButton
                         tooltip={item.label}
                         isActive={isChildActive}
-                        className='data-active:bg-primary/5!'
+                        className='data-active:bg-[#dce9fb]!'
                       />
                     }
                   >
@@ -286,7 +286,7 @@ const SidebarGroupedMenuItems = ({
                     {item.badge && (
                       <SidebarMenuBadge
                         className={cn(
-                          'bg-primary/10 max-w-24 truncate rounded-full px-1.5 font-normal',
+                          'bg-[#13a89e] max-w-24 truncate rounded-full px-1.5 font-normal text-white',
                           item.badgeClassName
                         )}
                       >
@@ -310,7 +310,7 @@ const SidebarGroupedMenuItems = ({
                                 nativeButton={false}
                                 render={
                                   <SidebarMenuSubButton
-                                    className='data-active:bg-primary/10! justify-between'
+                                    className='data-active:bg-[#dce9fb]! justify-between'
                                     isActive={subItem.childItems.some(leaf =>
                                       isLinkActive(leaf.href, leaf.activePath, pathname, searchParams)
                                     )}
@@ -325,7 +325,7 @@ const SidebarGroupedMenuItems = ({
                                   {subItem.childItems.map(leaf => (
                                     <SidebarMenuSubItem key={leaf.label}>
                                       <SidebarMenuSubButton
-                                        className='data-active:bg-primary/10! justify-between'
+                                        className='data-active:bg-[#dce9fb]! justify-between'
                                         render={<Link href={leaf.href} target={leaf.target} />}
                                         isActive={isLinkActive(leaf.href, leaf.activePath, pathname, searchParams)}
                                       >
@@ -342,7 +342,7 @@ const SidebarGroupedMenuItems = ({
                                         {leaf.badge && (
                                           <SidebarMenuBadge
                                             className={cn(
-                                              'bg-primary/10 max-w-24 truncate rounded-full px-1.5 font-normal',
+                                              'bg-[#13a89e] max-w-24 truncate rounded-full px-1.5 font-normal text-white',
                                               isExternalLink(leaf.href) && 'right-6',
                                               leaf.badgeClassName
                                             )}
@@ -351,7 +351,7 @@ const SidebarGroupedMenuItems = ({
                                           </SidebarMenuBadge>
                                         )}
                                         {isExternalLink(leaf.href) && (
-                                          <SquareArrowOutUpRightIcon className='ml-auto size-3.5! shrink-0 opacity-50' />
+                                          <SquareArrowOutUpRightIcon className='ml-auto size-3.5! shrink-0 text-[#526579]' />
                                         )}
                                       </SidebarMenuSubButton>
                                     </SidebarMenuSubItem>
@@ -363,7 +363,7 @@ const SidebarGroupedMenuItems = ({
                         ) : (
                           <SidebarMenuSubItem key={subItem.label}>
                             <SidebarMenuSubButton
-                              className='data-active:bg-primary/10! justify-between'
+                              className='data-active:bg-[#dce9fb]! justify-between'
                               render={<Link href={subItem.href} target={subItem.target} />}
                               isActive={isLinkActive(subItem.href, subItem.activePath, pathname, searchParams)}
                             >
@@ -380,7 +380,7 @@ const SidebarGroupedMenuItems = ({
                               {subItem.badge && (
                                 <SidebarMenuBadge
                                   className={cn(
-                                    'bg-primary/10 max-w-24 truncate rounded-full px-1.5 font-normal',
+                                    'bg-[#13a89e] max-w-24 truncate rounded-full px-1.5 font-normal text-white',
                                     isExternalLink(subItem.href) && 'right-6',
                                     subItem.badgeClassName
                                   )}
@@ -389,7 +389,7 @@ const SidebarGroupedMenuItems = ({
                                 </SidebarMenuBadge>
                               )}
                               {isExternalLink(subItem.href) && (
-                                <SquareArrowOutUpRightIcon className='ml-auto size-3.5! shrink-0 opacity-50' />
+                                <SquareArrowOutUpRightIcon className='ml-auto size-3.5! shrink-0 text-[#526579]' />
                               )}
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
@@ -405,7 +405,7 @@ const SidebarGroupedMenuItems = ({
                   tooltip={item.label}
                   render={<Link href={item.href} target={item.target} />}
                   isActive={pathname === item.href}
-                  className='data-active:bg-primary/10!'
+                  className='data-active:bg-[#dce9fb]!'
                 >
                   {Tag && <Tag />}
                   <span
@@ -421,7 +421,7 @@ const SidebarGroupedMenuItems = ({
                   {item.badge && (
                     <SidebarMenuBadge
                       className={cn(
-                        'bg-primary/10 max-w-24 truncate rounded-full px-1.5 font-normal',
+                        'bg-[#13a89e] max-w-24 truncate rounded-full px-1.5 font-normal text-white',
                         isExternalLink(item.href) && 'right-6',
                         item.badgeClassName
                       )}
@@ -430,7 +430,7 @@ const SidebarGroupedMenuItems = ({
                     </SidebarMenuBadge>
                   )}
                   {isExternalLink(item.href) && (
-                    <SquareArrowOutUpRightIcon className='ml-auto size-3.5! shrink-0 opacity-50' />
+                    <SquareArrowOutUpRightIcon className='ml-auto size-3.5! shrink-0 text-[#526579]' />
                   )}
                 </SidebarMenuButton>
               </SidebarMenuItem>

@@ -18,6 +18,7 @@ class InventoryMovement extends Model
         'user_id',
         'type',
         'quantity_change',
+        'unit_cost_snapshot',
         'running_balance',
         'correlation_id',
         'reference',
@@ -28,6 +29,7 @@ class InventoryMovement extends Model
     {
         return [
             'quantity_change' => 'decimal:3',
+            'unit_cost_snapshot' => 'decimal:4',
             'running_balance' => 'decimal:3',
         ];
     }

@@ -7,12 +7,40 @@ use App\Models\OutboundNotification;
 use App\Models\ProviderIntegration;
 use App\Models\User;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
 class SmtpEmailService
 {
+    public function sendPasswordResetLink(User $user, string $token): void
+    {
+        $integration = ProviderIntegration::query()
+            ->where('category', 'email')
+            ->where('driver', 'smtp')
+            ->where('is_enabled', true)
+            ->orderByDesc('is_default')
+            ->orderBy('id')
+            ->first();
+
+        if (! $integration) {
+            throw new RuntimeException('An enabled SMTP email integration is required to send password reset links.');
+        }
+
+        $resetPayload = rtrim(strtr(base64_encode(json_encode([
+            'email' => $user->email,
+            'token' => $token,
+        ], JSON_THROW_ON_ERROR)), '+/', '-_'), '=');
+        $resetUrl = rtrim((string) config('retailpro.frontend_url'), '/').'/pages/auth/reset-password?reset='.$resetPayload;
+        $this->send(
+            $integration,
+            $user->email,
+            'Reset your RetailPro password',
+            "A password reset was requested for your RetailPro staff account.\n\nReset your password using this link:\n{$resetUrl}\n\nThis link expires in 60 minutes. If you did not request this, you can ignore this email.",
+        );
+    }
+
     public function sendTestMessage(
         ProviderIntegration $integration,
         User $actor,

@@ -81,11 +81,11 @@ const revenueChartConfig = {
   },
   february: {
     label: 'February',
-    color: 'color-mix(in oklab, var(--primary) 60%, transparent)'
+    color: '#13a89e'
   },
   march: {
     label: 'March',
-    color: 'color-mix(in oklab, var(--primary) 20%, transparent)'
+    color: '#163a5f'
   }
 } satisfies ChartConfig
 
@@ -106,10 +106,10 @@ const SalesMetricsCard = ({ className }: { className?: string }) => {
 
             <div className='grid gap-4 sm:grid-cols-2'>
               {MetricsData.map((metric, index) => (
-                <Card key={index} className='ring-foreground/10 py-2 shadow-none ring-1'>
+                <Card key={index} className='border-[#d6e0ec] bg-white py-2 shadow-none'>
                   <CardContent className='flex items-center gap-3 px-4'>
                     <Avatar className='rounded-sm after:border-0'>
-                      <AvatarFallback className='bg-primary/10 text-primary shrink-0 rounded-sm'>
+                      <AvatarFallback className='shrink-0 rounded-sm bg-[#2457c5] text-white'>
                         {metric.icons}
                       </AvatarFallback>
                     </Avatar>
@@ -122,7 +122,7 @@ const SalesMetricsCard = ({ className }: { className?: string }) => {
               ))}
             </div>
           </div>
-          <Card className='ring-foreground/10 justify-between gap-4 shadow-none ring-1 lg:col-span-2'>
+          <Card className='justify-between gap-4 border-[#d6e0ec] bg-white shadow-none lg:col-span-2'>
             <CardHeader className='gap-1'>
               <CardTitle className='text-lg font-semibold'>Revenue goal</CardTitle>
             </CardHeader>
@@ -177,7 +177,7 @@ const SalesMetricsCard = ({ className }: { className?: string }) => {
         </div>
       </CardContent>
       <CardContent>
-        <Card className='ring-foreground/10 shadow-none ring-1'>
+        <Card className='border-[#d6e0ec] bg-white shadow-none'>
           <CardContent className='grid gap-4 lg:grid-cols-5'>
             <div className='flex flex-col justify-center gap-6'>
               <span className='text-lg font-semibold'>Sales plan</span>
@@ -214,7 +214,7 @@ const SalesMetricsCard = ({ className }: { className?: string }) => {
                   <Bar
                     dataKey='sales'
                     fill='var(--primary)'
-                    background={{ fill: 'color-mix(in oklab, var(--primary) 10%, transparent)', radius: 12 }}
+                    background={{ fill: '#dce9fb', radius: 12 }}
                     radius={12}
                   />
                 </BarChart>

@@ -15,6 +15,8 @@ class PurchaseOrder extends Model
         'order_number',
         'supplier_id',
         'store_location_id',
+        'currency',
+        'exchange_rate',
         'created_by',
         'status',
         'subtotal',
@@ -31,6 +33,7 @@ class PurchaseOrder extends Model
             'subtotal' => 'decimal:2',
             'tax_total' => 'decimal:2',
             'total' => 'decimal:2',
+            'exchange_rate' => 'decimal:8',
             'ordered_at' => 'datetime',
             'received_at' => 'datetime',
         ];

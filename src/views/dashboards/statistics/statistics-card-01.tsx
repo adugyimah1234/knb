@@ -15,9 +15,9 @@ type StatisticsCardProps = {
 
 const StatisticsCard = ({ icon, value, title, changePercentage, className }: StatisticsCardProps) => {
   return (
-    <Card className={className}>
+    <Card className={`border-[#d6e0ec] bg-white ${className ?? ''}`}>
       <CardHeader className='flex items-center gap-2'>
-        <div className='bg-primary/10 text-primary flex size-8 shrink-0 items-center justify-center rounded-sm'>
+        <div className='flex size-8 shrink-0 items-center justify-center rounded-sm bg-[#2457c5] text-white'>
           {icon}
         </div>
         <span className='text-2xl'>{value}</span>

@@ -15,6 +15,12 @@ use Illuminate\Validation\ValidationException;
 
 class AccountingJournalService
 {
+    public function validateTemplateLines(array $lines): void
+    {
+        $normalizedLines = $this->normalizeLines($lines);
+        $this->assertBalanced($normalizedLines);
+    }
+
     public function createDraft(array $data, User $user, ?string $idempotencyKey = null): JournalEntry
     {
         return DB::transaction(function () use ($data, $user, $idempotencyKey) {
@@ -36,6 +42,18 @@ class AccountingJournalService
                 ->lockForUpdate()
                 ->findOrFail($data['fiscal_period_id']);
             $this->assertPeriodAllowsDate($period, $data['entry_date']);
+            if (
+                ($data['source_type'] ?? null) !== 'year_end_close'
+                && JournalEntry::query()
+                    ->where('fiscal_period_id', $period->id)
+                    ->where('source_type', 'year_end_close')
+                    ->whereIn('status', ['draft', 'posted'])
+                    ->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'fiscal_period_id' => ['The year-end close has started; no other journals can be added to this period.'],
+                ]);
+            }
             $lines = $this->normalizeLines($data['lines']);
             $this->assertBalanced($lines);
 
@@ -68,6 +86,18 @@ class AccountingJournalService
 
             $period = FiscalPeriod::query()->lockForUpdate()->findOrFail($entry->fiscal_period_id);
             $this->assertPeriodAllowsDate($period, $entry->entry_date->toDateString());
+            if (
+                $entry->source_type !== 'year_end_close'
+                && JournalEntry::query()
+                    ->where('fiscal_period_id', $period->id)
+                    ->where('source_type', 'year_end_close')
+                    ->whereIn('status', ['draft', 'posted'])
+                    ->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'fiscal_period_id' => ['The year-end close has started; no other journals can be posted to this period.'],
+                ]);
+            }
             $lines = $entry->lines()->lockForUpdate()->get();
             $this->assertBalanced($lines);
 
@@ -101,6 +131,14 @@ class AccountingJournalService
             if (! $period) {
                 throw ValidationException::withMessages([
                     'entry_date' => ['Choose a date in an open fiscal period to reverse this journal.'],
+                ]);
+            }
+            if ($period->journalEntries()
+                ->where('source_type', 'year_end_close')
+                ->whereIn('status', ['draft', 'posted'])
+                ->exists()) {
+                throw ValidationException::withMessages([
+                    'entry_date' => ['The year-end close has started; journals in this fiscal period can no longer be reversed.'],
                 ]);
             }
 

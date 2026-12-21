@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ChannelWebhookSubscription;
+use App\Models\ChannelWebhookDelivery;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\Coupon;
 use App\Models\Sale;
 use App\Models\SalesChannel;
 use App\Models\StockReservation;
@@ -27,6 +29,75 @@ use InvalidArgumentException;
 
 class IntegrationApiController extends Controller
 {
+    public function batchProducts(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'create' => ['sometimes', 'array', 'max:100'],
+            'update' => ['sometimes', 'array', 'max:100'],
+            'delete' => ['sometimes', 'array', 'max:100'],
+            'create.*.name' => ['required_with:create', 'string', 'max:255'],
+            'create.*.sku' => ['required_with:create', 'string', 'max:128'],
+            'update.*.id' => ['required_with:update', 'integer'],
+        ]);
+        $results = ['created' => [], 'updated' => [], 'deleted' => [], 'failed' => []];
+        DB::transaction(function () use ($data, $request, &$results) {
+            $channel = $this->channel($request);
+            foreach ($data['create'] ?? [] as $index => $row) {
+                try {
+                    $product = Product::query()->create([
+                        'name' => $row['name'],
+                        'sku' => $row['sku'],
+                        'barcode' => $row['barcode'] ?? null,
+                        'price' => $row['regular_price'] ?? $row['price'] ?? 0,
+                        'regular_price' => $row['regular_price'] ?? null,
+                        'sale_price' => $row['sale_price'] ?? null,
+                        'cost_price' => $row['cost_price'] ?? 0,
+                        'stock' => $row['stock'] ?? 0,
+                        'status' => $row['status'] ?? 'publish',
+                        'product_type' => $row['product_type'] ?? 'simple',
+                        'manage_stock' => $row['manage_stock'] ?? true,
+                        'stock_status' => $row['stock_status'] ?? 'instock',
+                        'is_active' => $row['is_active'] ?? true,
+                        'is_web_visible' => $row['is_web_visible'] ?? true,
+                        'meta_data' => $row['meta_data'] ?? null,
+                    ]);
+                    $channel->products()->syncWithoutDetaching([$product->id => ['is_published' => true]]);
+                    $results['created'][] = ['id' => $product->id, 'sku' => $product->sku];
+                } catch (\Throwable $exception) {
+                    $results['failed'][] = ['operation' => 'create', 'index' => $index, 'error' => $exception->getMessage()];
+                }
+            }
+            foreach ($data['update'] ?? [] as $index => $row) {
+                try {
+                    $product = $channel->products()->whereKey($row['id'])->firstOrFail();
+                    $allowed = [
+                        'name', 'sku', 'barcode', 'regular_price', 'sale_price', 'cost_price',
+                        'stock', 'status', 'product_type', 'manage_stock', 'stock_status',
+                        'is_active', 'is_web_visible', 'description', 'short_description',
+                        'weight', 'length', 'width', 'height', 'meta_data',
+                    ];
+                    $product->update(array_intersect_key($row, array_flip($allowed)));
+                    if (array_key_exists('regular_price', $row) && ! array_key_exists('price', $row)) {
+                        $product->update(['price' => $row['regular_price']]);
+                    }
+                    $results['updated'][] = ['id' => $product->id, 'sku' => $product->sku];
+                } catch (\Throwable $exception) {
+                    $results['failed'][] = ['operation' => 'update', 'index' => $index, 'error' => $exception->getMessage()];
+                }
+            }
+            foreach ($data['delete'] ?? [] as $index => $id) {
+                try {
+                    $product = $channel->products()->whereKey($id)->firstOrFail();
+                    $channel->products()->detach($product->id);
+                    $product->update(['is_active' => false, 'is_web_visible' => false]);
+                    $results['deleted'][] = ['id' => $product->id];
+                } catch (\Throwable $exception) {
+                    $results['failed'][] = ['operation' => 'delete', 'index' => $index, 'error' => $exception->getMessage()];
+                }
+            }
+        });
+        return response()->json(['data' => $results], $results['failed'] === [] ? 200 : 207);
+    }
     public function products(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -572,6 +643,59 @@ class IntegrationApiController extends Controller
         return response()->json(['data' => ['id' => $subscription->id, 'is_active' => false]]);
     }
 
+    public function pingWebhookSubscription(Request $request, int $subscriptionId): JsonResponse
+    {
+        $subscription = ChannelWebhookSubscription::query()
+            ->where('sales_channel_id', $this->channel($request)->id)
+            ->findOrFail($subscriptionId);
+        $delivery = ChannelWebhookDelivery::create([
+            'channel_webhook_subscription_id' => $subscription->id,
+            'event_id' => (string) Str::uuid(),
+            'event' => 'webhook.ping',
+            'topic' => 'webhook.ping',
+            'payload' => [
+                'event_id' => (string) Str::uuid(),
+                'event' => 'webhook.ping',
+                'occurred_at' => now()->toISOString(),
+                'data' => ['status' => 'ping'],
+            ],
+            'status' => 'pending',
+            'next_attempt_at' => now(),
+        ]);
+        DB::afterCommit(fn () => \App\Jobs\DeliverChannelWebhook::dispatch($delivery->id));
+        return response()->json(['data' => $delivery->only(['id', 'event_id', 'event', 'topic', 'status'])], 202);
+    }
+
+    public function webhookDeliveries(Request $request, int $subscriptionId): JsonResponse
+    {
+        $subscription = ChannelWebhookSubscription::query()
+            ->where('sales_channel_id', $this->channel($request)->id)
+            ->findOrFail($subscriptionId);
+        $deliveries = $subscription->deliveries()
+            ->latest()
+            ->paginate(min((int) $request->integer('per_page', 25), 100));
+        return response()->json(['data' => $deliveries]);
+    }
+
+    public function retryWebhookDelivery(Request $request, int $deliveryId): JsonResponse
+    {
+        $channel = $this->channel($request);
+        $delivery = ChannelWebhookDelivery::query()
+            ->whereKey($deliveryId)
+            ->whereHas('subscription', fn ($query) => $query->where('sales_channel_id', $channel->id))
+            ->with('subscription')
+            ->firstOrFail();
+        $delivery->update([
+            'status' => 'pending',
+            'next_attempt_at' => now(),
+            'response_body' => null,
+        ]);
+        DB::afterCommit(fn () => \App\Jobs\DeliverChannelWebhook::dispatch($delivery->id));
+        return response()->json(['data' => $delivery->fresh()->only([
+            'id', 'event_id', 'event', 'topic', 'status', 'attempt_count', 'next_attempt_at',
+        ])], 202);
+    }
+
     public function syncStatus(Request $request): JsonResponse
     {
         $channel = $this->channel($request);
@@ -624,6 +748,7 @@ class IntegrationApiController extends Controller
             'security' => [['integrationKeyId' => [], 'integrationKeySecret' => []]],
             'paths' => [
                 '/products' => ['get' => ['summary' => 'List published channel products']],
+                '/products/batch' => ['post' => ['summary' => 'Create, update, or deactivate products in batch']],
                 '/products/{id}' => ['get' => ['summary' => 'Read a published product']],
                 '/categories' => ['get' => ['summary' => 'List published product categories']],
                 '/prices' => ['get' => ['summary' => 'Read channel prices and quantity tiers']],
@@ -639,6 +764,9 @@ class IntegrationApiController extends Controller
                     'post' => ['summary' => 'Register a signed webhook endpoint'],
                 ],
                 '/webhooks/subscriptions/{id}' => ['patch' => ['summary' => 'Update a webhook subscription']],
+                '/webhooks/subscriptions/{id}/ping' => ['post' => ['summary' => 'Send a webhook ping']],
+                '/webhooks/subscriptions/{id}/deliveries' => ['get' => ['summary' => 'List webhook deliveries']],
+                '/webhooks/deliveries/{id}/retry' => ['post' => ['summary' => 'Replay a webhook delivery']],
                 '/sync/status' => ['get' => ['summary' => 'Read channel sync health']],
             ],
         ]);
@@ -689,6 +817,30 @@ class IntegrationApiController extends Controller
             'sku' => $product->sku,
             'name' => $product->name,
             'slug' => $product->slug,
+            'status' => $product->status,
+            'product_type' => $product->product_type,
+            'regular_price' => $product->regular_price ?? $product->price,
+            'sale_price' => $product->sale_price,
+            'manage_stock' => $product->manage_stock,
+            'stock_status' => $product->stock_status,
+            'backorders' => $product->backorders,
+            'low_stock_amount' => $product->low_stock_amount,
+            'tax_status' => $product->tax_status,
+            'tax_class' => $product->tax_class,
+            'catalog_visibility' => $product->catalog_visibility,
+            'virtual' => $product->virtual,
+            'downloadable' => $product->downloadable,
+            'download_limit' => $product->download_limit,
+            'download_expiry' => $product->download_expiry,
+            'weight' => $product->weight,
+            'dimensions' => [
+                'length' => $product->length,
+                'width' => $product->width,
+                'height' => $product->height,
+            ],
+            'shipping_class' => $product->shipping_class,
+            'purchase_note' => $product->purchase_note,
+            'meta_data' => $product->meta_data,
             'barcode' => $product->barcode,
             'short_description' => $product->short_description,
             'description' => $product->description,

@@ -8,6 +8,7 @@ use App\Models\LocationStock;
 use App\Models\OfflineStockConflict;
 use App\Models\StoreLocation;
 use App\Services\InventoryStockService;
+use App\Services\AccountingPostingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -120,7 +121,11 @@ class InventoryController extends Controller
         return response()->json(['data' => $stock]);
     }
 
-    public function adjust(Request $request, InventoryStockService $stockService): JsonResponse
+    public function adjust(
+        Request $request,
+        InventoryStockService $stockService,
+        AccountingPostingService $accountingPostingService,
+    ): JsonResponse
     {
         $data = $request->validate([
             'product_id' => ['required', 'integer', 'exists:products,id'],
@@ -152,7 +157,7 @@ class InventoryController extends Controller
             ]);
         }
 
-        $movement = DB::transaction(function () use ($data, $locationId, $quantityMilli, $request, $stockService) {
+        $movement = DB::transaction(function () use ($data, $locationId, $quantityMilli, $request, $stockService, $accountingPostingService) {
             $product = $stockService->lockProduct($data['product_id']);
             if ($quantityMilli > 0) {
                 $balance = $stockService->add($product, $locationId, $quantityMilli, $data['product_variant_id'] ?? null);
@@ -160,7 +165,7 @@ class InventoryController extends Controller
                 $balance = $stockService->remove($product, $locationId, abs($quantityMilli), $data['product_variant_id'] ?? null);
             }
 
-            return $stockService->recordMovement(
+            $movement = $stockService->recordMovement(
                 $product,
                 $request->user()->id,
                 $locationId,
@@ -170,7 +175,11 @@ class InventoryController extends Controller
                 $data['note'],
                 $balance,
                 $data['product_variant_id'] ?? null,
+                $stockService->unitCost($product, $data['product_variant_id'] ?? null),
             );
+            $accountingPostingService->recordStockAdjustment($movement);
+
+            return $movement;
         });
 
         return response()->json(['data' => $movement->load(['product', 'user', 'location'])], 201);

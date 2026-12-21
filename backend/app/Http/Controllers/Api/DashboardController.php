@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Services\CurrencyService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 
@@ -13,6 +14,7 @@ class DashboardController extends Controller
 {
     public function __invoke(): JsonResponse
     {
+        $baseCurrencyCode = app(CurrencyService::class)->baseCurrency()->code;
         $today = today();
         $startOfWeek = $today->copy()->startOfWeek();
         $endOfWeek = $today->copy()->endOfWeek();
@@ -22,24 +24,26 @@ class DashboardController extends Controller
         $todaySales = Sale::query()
             ->where('status', 'paid')
             ->whereDate('created_at', $today)
-            ->get(['total', 'customer_id', 'customer_name']);
+            ->get(['base_total', 'customer_id']);
         $yesterdaySales = Sale::query()
             ->where('status', 'paid')
             ->whereDate('created_at', $today->copy()->subDay())
-            ->get(['total', 'customer_id', 'customer_name']);
+            ->get(['base_total', 'customer_id']);
 
         $weeklySales = Sale::query()
             ->where('status', 'paid')
             ->whereBetween('created_at', [$startOfWeek, $endOfWeek])
-            ->get(['total', 'created_at'])
+            ->get(['base_total', 'created_at'])
             ->groupBy(fn (Sale $sale) => $sale->created_at->format('D'));
-        $currentWeekTotal = (float) $weeklySales->flatten(1)->sum('total');
+        $currentWeekTotal = (float) $weeklySales->flatten(1)->sum('base_total');
         $previousWeekTotal = (float) Sale::query()
             ->where('status', 'paid')
             ->whereBetween('created_at', [$previousWeekStart, $previousWeekEnd])
-            ->sum('total');
-        $todayAverage = $todaySales->isEmpty() ? 0 : (float) $todaySales->sum('total') / $todaySales->count();
-        $yesterdayAverage = $yesterdaySales->isEmpty() ? 0 : (float) $yesterdaySales->sum('total') / $yesterdaySales->count();
+            ->sum('base_total');
+        $todayTotal = (float) $todaySales->sum('base_total');
+        $yesterdayTotal = (float) $yesterdaySales->sum('base_total');
+        $todayAverage = $todaySales->isEmpty() ? 0 : $todayTotal / $todaySales->count();
+        $yesterdayAverage = $yesterdaySales->isEmpty() ? 0 : $yesterdayTotal / $yesterdaySales->count();
         $recentSales = Sale::query()
             ->with(['cashier:id,name'])
             ->latest()
@@ -52,11 +56,12 @@ class DashboardController extends Controller
                 'cashier' => $sale->cashier?->name ?? 'Website',
                 'paymentMethod' => $sale->payment_method,
                 'amount' => (float) $sale->total,
+                'currency' => $sale->currency,
                 'status' => $sale->status,
                 'createdAt' => $sale->created_at->toIso8601String(),
             ]);
         $topProducts = SaleItem::query()
-            ->with('product:id,name,category')
+            ->with(['product:id,name,category', 'sale:id,exchange_rate'])
             ->whereHas('sale', fn ($query) => $query
                 ->where('status', 'paid')
                 ->whereBetween('created_at', [$startOfWeek, $endOfWeek]))
@@ -67,7 +72,9 @@ class DashboardController extends Controller
                 'name' => $items->first()->product_name,
                 'category' => $items->first()->product?->category ?? 'Other',
                 'quantitySold' => round((float) $items->sum('quantity'), 3),
-                'revenue' => round((float) $items->sum('line_total'), 2),
+                'revenue' => round((float) $items->sum(
+                    fn (SaleItem $item) => (float) $item->line_total * (float) ($item->sale?->exchange_rate ?? 1),
+                ), 2),
             ])
             ->sortByDesc('revenue')
             ->take(4)
@@ -97,11 +104,12 @@ class DashboardController extends Controller
 
         return response()->json([
             'data' => [
-                'salesToday' => round((float) $todaySales->sum('total'), 2),
+                'baseCurrency' => $baseCurrencyCode,
+                'salesToday' => round($todayTotal, 2),
                 'transactionsToday' => $todaySales->count(),
                 'averageBasket' => round($todayAverage, 2),
                 'customersToday' => $this->customersServed($todaySales),
-                'salesChange' => $this->percentageChange((float) $yesterdaySales->sum('total'), (float) $todaySales->sum('total')),
+                'salesChange' => $this->percentageChange($yesterdayTotal, $todayTotal),
                 'transactionsChange' => $this->percentageChange($yesterdaySales->count(), $todaySales->count()),
                 'averageBasketChange' => $this->percentageChange($yesterdayAverage, $todayAverage),
                 'customersChange' => $this->percentageChange(
@@ -128,17 +136,17 @@ class DashboardController extends Controller
 
                     return [
                         'day' => $day,
-                        'total' => round((float) $weeklySales->get($day, collect())->sum('total'), 2),
+                        'total' => round((float) $weeklySales->get($day, collect())->sum('base_total'), 2),
                     ];
                 })->all(),
             ],
         ]);
     }
 
-    private function percentageChange(float|int $previous, float|int $current): float
+    private function percentageChange(float|int $previous, float|int $current): ?float
     {
-        if ($previous === 0.0 || $previous === 0) {
-            return 0;
+        if ((float) $previous === 0.0) {
+            return null;
         }
 
         return round((($current - $previous) / $previous) * 100, 1);

@@ -14,12 +14,17 @@ class LedgerAccount extends Model
         'name',
         'type',
         'currency',
+        'is_cash_equivalent',
+        'cash_flow_category',
         'is_active',
     ];
 
     protected function casts(): array
     {
-        return ['is_active' => 'boolean'];
+        return [
+            'is_active' => 'boolean',
+            'is_cash_equivalent' => 'boolean',
+        ];
     }
 
     public function lines(): HasMany
@@ -30,5 +35,10 @@ class LedgerAccount extends Model
     public function parent(): BelongsTo
     {
         return $this->belongsTo(self::class, 'parent_id');
+    }
+
+    public function children(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id');
     }
 }

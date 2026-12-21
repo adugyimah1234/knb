@@ -1,41 +1,75 @@
 'use client'
 
-// Rect Import
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 
-// Next Imports
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 
-// Third-party Imports
-import { EyeIcon, EyeOffIcon } from 'lucide-react'
+import { EyeIcon, EyeOffIcon, LoaderCircle } from 'lucide-react'
 
-// Components Import
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
+import { signIn } from '@/lib/retail-api'
 
 const LoginForm = () => {
   const [isVisible, setIsVisible] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const router = useRouter()
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setError(null)
+    setIsSubmitting(true)
+
+    const formData = new FormData(event.currentTarget)
+    const email = String(formData.get('email') ?? '')
+    const password = String(formData.get('password') ?? '')
+
+    try {
+      await signIn(email, password)
+      router.replace('/dashboard/orders')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Sign-in failed. Please try again.')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
 
   return (
-    <form onSubmit={e => e.preventDefault()}>
+    <form onSubmit={handleSubmit}>
       <FieldGroup className='gap-4'>
-        {/* Email */}
-        <Field className='gap-2'>
+        <Field className='gap-2' data-invalid={Boolean(error)}>
           <FieldLabel htmlFor='userEmail' className='leading-5'>
-            Email address*
+            Work email
           </FieldLabel>
-          <Input type='email' id='userEmail' placeholder='Enter your email address' />
+          <Input
+            type='email'
+            id='userEmail'
+            name='email'
+            autoComplete='username'
+            required
+            aria-invalid={Boolean(error)}
+            placeholder='you@yourstore.com'
+          />
         </Field>
-        {/* Password */}
-        <Field className='w-full gap-2'>
+        <Field className='w-full gap-2' data-invalid={Boolean(error)}>
           <FieldLabel htmlFor='password' className='leading-5'>
-            Password*
+            Password
           </FieldLabel>
           <InputGroup>
-            <InputGroupInput id='password' type={isVisible ? 'text' : 'password'} placeholder='••••••••••••••••' />
+            <InputGroupInput
+              id='password'
+              name='password'
+              type={isVisible ? 'text' : 'password'}
+              autoComplete='current-password'
+              required
+              aria-invalid={Boolean(error)}
+              placeholder='Enter your password'
+            />
             <InputGroupAddon align='inline-end' className='pr-1.5'>
               <Button
                 type='button'
@@ -50,22 +84,29 @@ const LoginForm = () => {
             </InputGroupAddon>
           </InputGroup>
         </Field>
-        {/* Remember Me and Forgot Password */}
-        <div className='flex items-center justify-between gap-y-2'>
-          <Field orientation='horizontal' className='flex items-center gap-2'>
-            <Checkbox id='rememberMe' />
-            <FieldLabel htmlFor='rememberMe' className='text-muted-foreground'>
-              {' '}
-              Remember Me
-            </FieldLabel>
-          </Field>
-          <Link href='/pages/auth/forgot-password' className='text-base text-nowrap hover:underline'>
-            Forgot Password?
+        <div className='flex justify-end'>
+          <Link
+            href='/pages/auth/forgot-password'
+            className='text-sm font-medium text-[#477553] underline-offset-4 hover:text-[#245b3a] hover:underline'
+          >
+            Forgot password?
           </Link>
         </div>
+        {error && (
+          <Alert variant='destructive'>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
         <Field>
-          <Button className='w-full' type='submit'>
-            Sign in to Shadcn Studio
+          <Button className='w-full' type='submit' disabled={isSubmitting}>
+            {isSubmitting ? (
+              <>
+                <LoaderCircle className='animate-spin' data-icon='inline-start' />
+                Signing in…
+              </>
+            ) : (
+              'Sign in'
+            )}
           </Button>
         </Field>
       </FieldGroup>

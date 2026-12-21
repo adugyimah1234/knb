@@ -20,6 +20,7 @@ class StaffController extends Controller
         ]);
 
         $staff = User::query()
+            ->with('roles:id,name,slug')
             ->when($request->filled('role'), fn ($query) => $query->where('role', $request->string('role')))
             ->when($request->boolean('active_only'), fn ($query) => $query->where('is_active', true))
             ->orderBy('name')
@@ -42,7 +43,7 @@ class StaffController extends Controller
         $data['password'] = Hash::make($data['password']);
 
         return response()->json([
-            'data' => User::create([...$data, 'is_active' => true]),
+            'data' => User::create([...$data, 'is_active' => true])->load('roles:id,name,slug'),
         ], 201);
     }
 
@@ -71,6 +72,6 @@ class StaffController extends Controller
             $user->tokens()->delete();
         }
 
-        return response()->json(['data' => $user->refresh()]);
+        return response()->json(['data' => $user->refresh()->load('roles:id,name,slug')]);
     }
 }

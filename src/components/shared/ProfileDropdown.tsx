@@ -1,11 +1,15 @@
+// React Imports
+import { useSyncExternalStore } from 'react'
+
 // Next Imports
-import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 
 // Third-party Imports
-import { LogOutIcon, SettingsIcon, UserIcon } from 'lucide-react'
+import { LogOutIcon } from 'lucide-react'
+import { toast } from 'sonner'
 
 // Component Imports
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -16,23 +20,44 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
+import { getStoredUserSnapshot, isAuthenticatedUser, signOut, subscribeToAuthChanges } from '@/lib/retail-api'
 
 const STATIC_USER = {
-  fullName: 'John Doe',
-  email: 'john.doe@example.com',
-  imageUrl: '/images/avatars/avatar-1.webp',
+  fullName: 'Store manager',
+  email: 'RetailPro account',
   initials: 'JD'
 }
 
 const ProfileDropdown = () => {
+  const router = useRouter()
+  const userSnapshot = useSyncExternalStore(subscribeToAuthChanges, getStoredUserSnapshot, () => '')
+  let user: { name: string; role: string } | null = null
+
+  try {
+    const parsed: unknown = JSON.parse(userSnapshot)
+
+    if (isAuthenticatedUser(parsed)) user = { name: parsed.name, role: parsed.role }
+  } catch {
+    user = null
+  }
+
+  const handleSignOut = async () => {
+    try {
+      await signOut()
+      router.replace('/pages/auth/login')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Sign out failed.')
+      router.replace('/pages/auth/login')
+    }
+  }
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={<Button variant='ghost' size='icon' className='relative rounded-full hover:bg-transparent' />}
       >
         <Avatar>
-          <AvatarImage src={STATIC_USER.imageUrl} alt={STATIC_USER.fullName} />
-          <AvatarFallback>{STATIC_USER.initials}</AvatarFallback>
+          <AvatarFallback>{user?.name.slice(0, 2).toUpperCase() ?? STATIC_USER.initials}</AvatarFallback>
         </Avatar>
         <span className='ring-card absolute right-0 bottom-0 block size-2 rounded-full bg-green-600 ring-2' />
       </DropdownMenuTrigger>
@@ -41,14 +66,13 @@ const ProfileDropdown = () => {
           <DropdownMenuLabel className='flex items-center gap-4 px-2 py-2.5 font-normal'>
             <div className='relative'>
               <Avatar className='size-10'>
-                <AvatarImage src={STATIC_USER.imageUrl} alt={STATIC_USER.fullName} />
-                <AvatarFallback>{STATIC_USER.initials}</AvatarFallback>
+                <AvatarFallback>{user?.name.slice(0, 2).toUpperCase() ?? 'RP'}</AvatarFallback>
               </Avatar>
               <span className='ring-card absolute right-0 bottom-0 block size-2 rounded-full bg-green-600 ring-2' />
             </div>
             <div className='flex flex-1 flex-col items-start'>
-              <span className='text-foreground text-base font-semibold'>{STATIC_USER.fullName}</span>
-              <span className='text-muted-foreground text-sm'>{STATIC_USER.email}</span>
+              <span className='text-foreground text-base font-semibold'>{user?.name ?? STATIC_USER.fullName}</span>
+              <span className='text-muted-foreground text-sm'>{user?.role ?? 'Store team'}</span>
             </div>
           </DropdownMenuLabel>
         </DropdownMenuGroup>
@@ -56,20 +80,7 @@ const ProfileDropdown = () => {
         <DropdownMenuSeparator />
 
         <DropdownMenuGroup>
-          <DropdownMenuItem render={<Link href='/pages/user-profile?view=profile' />}>
-            <UserIcon />
-            <span>My Account</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem render={<Link href='/pages/user-settings?setting=general' />}>
-            <SettingsIcon />
-            <span>Settings</span>
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-
-        <DropdownMenuSeparator />
-
-        <DropdownMenuGroup>
-          <DropdownMenuItem variant='destructive' render={<Link href='/pages/auth/login' />}>
+          <DropdownMenuItem variant='destructive' onClick={handleSignOut}>
             <LogOutIcon />
             <span>Sign out</span>
           </DropdownMenuItem>

@@ -1,0 +1,679 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+
+import { Building2, Eye, FileText, Plus, RefreshCw, Search, Send, Truck } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
+
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Field, FieldGroup, FieldLabel, FieldSet, FieldLegend } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Textarea } from '@/components/ui/textarea'
+import { ApiError, clearAccessToken, getAccessToken } from '@/lib/retail-api'
+import { getAllProducts, getProductVariants, type CatalogProduct, type ProductVariant } from '@/lib/catalog-inventory-api'
+import { getAdminLocations, type StoreLocationRecord } from '@/lib/admin-settings-api'
+import {
+  createPurchaseOrder,
+  createSupplier,
+  getPurchaseOrder,
+  getPurchaseOrders,
+  getSuppliers,
+  receivePurchaseOrder,
+  sendPurchaseOrder,
+  updateSupplier,
+  type PurchaseOrderRecord,
+  type PurchaseOrderStatus,
+  type SupplierPayload,
+  type SupplierRecord,
+} from '@/lib/purchasing-api'
+
+type SupplierDraft = {
+  name: string
+  contact_name: string
+  phone: string
+  email: string
+  address: string
+  tax_id: string
+}
+
+type PurchaseLineDraft = {
+  product_id: string
+  product_variant_id: string
+  quantity: string
+  unit_cost: string
+}
+
+const blankSupplier = (): SupplierDraft => ({
+  name: '',
+  contact_name: '',
+  phone: '',
+  email: '',
+  address: '',
+  tax_id: '',
+})
+
+const blankLine = (): PurchaseLineDraft => ({
+  product_id: '',
+  product_variant_id: '',
+  quantity: '',
+  unit_cost: '',
+})
+
+const orderStatuses: { value: PurchaseOrderStatus | ''; label: string }[] = [
+  { value: '', label: 'All statuses' },
+  { value: 'draft', label: 'Draft' },
+  { value: 'ordered', label: 'Ordered' },
+  { value: 'partially_received', label: 'Partially received' },
+  { value: 'received', label: 'Received' },
+  { value: 'cancelled', label: 'Cancelled' },
+]
+
+const orderStatusName = (status: PurchaseOrderStatus) =>
+  orderStatuses.find(option => option.value === status)?.label ?? status
+
+const statusVariant = (status: PurchaseOrderStatus): 'default' | 'secondary' | 'outline' | 'destructive' => {
+  if (status === 'received') return 'default'
+  if (status === 'partially_received') return 'secondary'
+  if (status === 'cancelled') return 'destructive'
+
+  return 'outline'
+}
+
+const money = (value: string | number) =>
+  new Intl.NumberFormat('en-GH', { style: 'currency', currency: 'GHS' }).format(Number(value) || 0)
+
+const PurchasingPage = () => {
+  const router = useRouter()
+  const [tab, setTab] = useState('orders')
+  const [suppliers, setSuppliers] = useState<SupplierRecord[]>([])
+  const [supplierPage, setSupplierPage] = useState(1)
+  const [supplierLastPage, setSupplierLastPage] = useState(1)
+  const [supplierTotal, setSupplierTotal] = useState(0)
+  const [supplierSearchInput, setSupplierSearchInput] = useState('')
+  const [supplierSearch, setSupplierSearch] = useState('')
+  const [supplierDialogOpen, setSupplierDialogOpen] = useState(false)
+  const [editingSupplier, setEditingSupplier] = useState<SupplierRecord | null>(null)
+  const [supplierDraft, setSupplierDraft] = useState<SupplierDraft>(blankSupplier())
+
+  const [orders, setOrders] = useState<PurchaseOrderRecord[]>([])
+  const [orderPage, setOrderPage] = useState(1)
+  const [orderLastPage, setOrderLastPage] = useState(1)
+  const [orderTotal, setOrderTotal] = useState(0)
+  const [statusFilter, setStatusFilter] = useState<PurchaseOrderStatus | ''>('')
+  const [products, setProducts] = useState<CatalogProduct[]>([])
+  const [locations, setLocations] = useState<StoreLocationRecord[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [refresh, setRefresh] = useState(0)
+  const [busy, setBusy] = useState(false)
+
+  const [orderDialogOpen, setOrderDialogOpen] = useState(false)
+  const [orderSupplierId, setOrderSupplierId] = useState('')
+  const [orderLocationId, setOrderLocationId] = useState('')
+  const [orderNotes, setOrderNotes] = useState('')
+  const [orderLines, setOrderLines] = useState<PurchaseLineDraft[]>([blankLine()])
+
+  const [selectedOrder, setSelectedOrder] = useState<PurchaseOrderRecord | null>(null)
+  const [orderDetailOpen, setOrderDetailOpen] = useState(false)
+  const [receiveQuantities, setReceiveQuantities] = useState<Record<number, string>>({})
+  const [receiptNotes, setReceiptNotes] = useState('')
+
+  const [supplierLoading, setSupplierLoading] = useState(false)
+  const activeLocations = useMemo(() => locations.filter(location => location.is_active), [locations])
+
+  const handleError = useCallback((cause: unknown) => {
+    if (cause instanceof ApiError && cause.status === 401) {
+      clearAccessToken()
+      router.replace('/pages/auth/login')
+
+      return
+    }
+
+    toast.error(cause instanceof Error ? cause.message : 'The request could not be completed.')
+  }, [router])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSupplierSearch(supplierSearchInput.trim())
+      setSupplierPage(1)
+    }, 250)
+
+    return () => window.clearTimeout(timer)
+  }, [supplierSearchInput])
+
+  useEffect(() => {
+    let active = true
+
+    const loadSetup = async () => {
+      if (!getAccessToken()) {
+        router.replace('/pages/auth/login')
+        setLoading(false)
+
+        return
+      }
+
+      try {
+        const [productData, locationData] = await Promise.all([getAllProducts(true), getAdminLocations()])
+
+        if (!active) return
+
+        setProducts(productData)
+        setLocations(locationData)
+
+        const primary = locationData.find(location => location.is_active && location.is_primary)
+          ?? locationData.find(location => location.is_active)
+
+        if (primary) setOrderLocationId(current => current || String(primary.id))
+      } catch (cause) {
+        if (!active) return
+
+        setError(cause instanceof Error ? cause.message : 'Could not load purchasing setup.')
+        handleError(cause)
+      }
+    }
+
+    void loadSetup()
+
+    return () => {
+      active = false
+    }
+  }, [handleError, refresh, router])
+
+  useEffect(() => {
+    let active = true
+
+    const loadSuppliers = async () => {
+      setSupplierLoading(true)
+
+      try {
+        const result = await getSuppliers(supplierPage, supplierSearch)
+
+        if (!active) return
+
+        setSuppliers(result.data)
+        setSupplierLastPage(result.last_page)
+        setSupplierTotal(result.total)
+      } catch (cause) {
+        if (active) handleError(cause)
+      } finally {
+        if (active) setSupplierLoading(false)
+      }
+    }
+
+    void loadSuppliers()
+
+    return () => {
+      active = false
+    }
+  }, [handleError, refresh, supplierPage, supplierSearch])
+
+  useEffect(() => {
+    let active = true
+
+    const loadOrders = async () => {
+      setLoading(true)
+      setError(null)
+
+      try {
+        const result = await getPurchaseOrders(orderPage, statusFilter)
+
+        if (!active) return
+
+        setOrders(result.data)
+        setOrderLastPage(result.last_page)
+        setOrderTotal(result.total)
+      } catch (cause) {
+        if (!active) return
+
+        setError(cause instanceof Error ? cause.message : 'Could not load purchase orders.')
+        handleError(cause)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    void loadOrders()
+
+    return () => {
+      active = false
+    }
+  }, [handleError, orderPage, refresh, statusFilter])
+
+  const resetSupplierDraft = () => {
+    setEditingSupplier(null)
+    setSupplierDraft(blankSupplier())
+    setSupplierDialogOpen(true)
+  }
+
+  const editSupplier = (supplier: SupplierRecord) => {
+    setEditingSupplier(supplier)
+    setSupplierDraft({
+      name: supplier.name,
+      contact_name: supplier.contact_name ?? '',
+      phone: supplier.phone ?? '',
+      email: supplier.email ?? '',
+      address: supplier.address ?? '',
+      tax_id: supplier.tax_id ?? '',
+    })
+    setSupplierDialogOpen(true)
+  }
+
+  const saveSupplier = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setBusy(true)
+
+    const payload: SupplierPayload = {
+      name: supplierDraft.name.trim(),
+      contact_name: supplierDraft.contact_name.trim() || null,
+      phone: supplierDraft.phone.trim() || null,
+      email: supplierDraft.email.trim() || null,
+      address: supplierDraft.address.trim() || null,
+      tax_id: supplierDraft.tax_id.trim() || null,
+    }
+
+    try {
+      if (editingSupplier) {
+        await updateSupplier(editingSupplier.id, payload)
+        toast.success('Supplier details updated.')
+      } else {
+        await createSupplier(payload)
+        toast.success('Supplier added.')
+      }
+
+      setSupplierDialogOpen(false)
+      setRefresh(current => current + 1)
+    } catch (cause) {
+      handleError(cause)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveOrder = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    const enteredLines = orderLines.filter(line =>
+      line.product_id || line.product_variant_id || line.quantity || line.unit_cost
+    )
+
+    if (enteredLines.some(line =>
+      !line.product_id || Number(line.quantity) <= 0 || line.unit_cost.trim() === '' || Number(line.unit_cost) < 0
+    )) {
+      toast.error('Complete the product, quantity, and unit cost on every started order line.')
+
+      return
+    }
+
+    const keys = enteredLines.map(line => `${line.product_id}:${line.product_variant_id || 'base'}`)
+
+    if (new Set(keys).size !== keys.length) {
+      toast.error('A product or variant can appear only once on a purchase order.')
+
+      return
+    }
+
+    const items = enteredLines.map(line => ({
+        product_id: Number(line.product_id),
+        ...(line.product_variant_id ? { product_variant_id: Number(line.product_variant_id) } : {}),
+        quantity: line.quantity,
+        unit_cost: line.unit_cost,
+      }))
+
+    if (!orderSupplierId || !orderLocationId || !items.length) {
+      toast.error('Choose a supplier, receiving location, and at least one valid product line.')
+
+      return
+    }
+
+    setBusy(true)
+
+    try {
+      const order = await createPurchaseOrder({
+        supplier_id: Number(orderSupplierId),
+        store_location_id: Number(orderLocationId),
+        notes: orderNotes.trim() || null,
+        items,
+      })
+
+      toast.success(`Draft ${order.order_number} created.`)
+      setOrderDialogOpen(false)
+      setOrderLines([blankLine()])
+      setOrderNotes('')
+      setRefresh(current => current + 1)
+      await openOrder(order)
+    } catch (cause) {
+      handleError(cause)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const openOrder = async (order: PurchaseOrderRecord) => {
+    setOrderDetailOpen(true)
+    setSelectedOrder(null)
+    setReceiveQuantities({})
+    setReceiptNotes('')
+
+    try {
+      const detail = await getPurchaseOrder(order.id)
+
+      setSelectedOrder(detail)
+    } catch (cause) {
+      handleError(cause)
+    }
+  }
+
+  const refreshOrderDetail = async (id: number) => {
+    const detail = await getPurchaseOrder(id)
+
+    setSelectedOrder(detail)
+
+    return detail
+  }
+
+  const sendOrder = async () => {
+    if (!selectedOrder) return
+    setBusy(true)
+
+    try {
+      await sendPurchaseOrder(selectedOrder.id)
+      await refreshOrderDetail(selectedOrder.id)
+      toast.success('Purchase order marked as sent to supplier.')
+      setRefresh(current => current + 1)
+    } catch (cause) {
+      handleError(cause)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const postReceipt = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!selectedOrder?.items?.length) return
+
+    const items = selectedOrder.items
+      .filter(item => Number(receiveQuantities[item.id] ?? 0) > 0)
+      .map(item => ({ purchase_order_item_id: item.id, quantity: receiveQuantities[item.id] }))
+
+    if (!items.length) {
+      toast.error('Enter a received quantity for at least one item.')
+
+      return
+    }
+
+    const exceedsRemaining = selectedOrder.items.some(item =>
+      Number(receiveQuantities[item.id] ?? 0) > Number(item.quantity_ordered) - Number(item.quantity_received)
+    )
+
+    if (exceedsRemaining) {
+      toast.error('A received quantity cannot exceed the remaining amount on the order.')
+
+      return
+    }
+
+    setBusy(true)
+
+    try {
+      await receivePurchaseOrder(selectedOrder.id, items, receiptNotes.trim() || null)
+      const updated = await refreshOrderDetail(selectedOrder.id)
+
+      setReceiveQuantities({})
+      setReceiptNotes('')
+      toast.success(`Goods receipt recorded. ${updated.order_number} is ${orderStatusName(updated.status).toLowerCase()}.`)
+      setRefresh(current => current + 1)
+    } catch (cause) {
+      handleError(cause)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className='flex flex-col gap-6'>
+      <header className='flex flex-col justify-between gap-4 sm:flex-row sm:items-end'>
+        <div className='flex flex-col gap-1'>
+          <div className='flex items-center gap-2 text-sm text-muted-foreground'><Truck /><span>Stock replenishment</span></div>
+          <h1 className='text-2xl font-semibold tracking-tight'>Purchasing</h1>
+          <p className='text-sm text-muted-foreground'>Maintain supplier records, order stock, and receive goods directly into inventory.</p>
+        </div>
+        {tab === 'orders' ? (
+          <Button disabled={!suppliers.length || !products.length || !activeLocations.length} onClick={() => {
+            setOrderSupplierId('')
+            setOrderLocationId(String(activeLocations.find(location => location.is_primary)?.id ?? activeLocations[0]?.id ?? ''))
+            setOrderLines([blankLine()])
+            setOrderDialogOpen(true)
+          }}>
+            <Plus data-icon='inline-start' />Create purchase order
+          </Button>
+        ) : (
+          <Button onClick={resetSupplierDraft}><Plus data-icon='inline-start' />Add supplier</Button>
+        )}
+      </header>
+
+      {error && <Alert variant='destructive'><AlertDescription>{error}</AlertDescription></Alert>}
+      {tab === 'orders' && (!suppliers.length || !activeLocations.length) && !loading && (
+        <Alert><AlertDescription>Add an active supplier and an active receiving location before creating a purchase order.</AlertDescription></Alert>
+      )}
+
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <TabsTrigger value='orders'><FileText data-icon='inline-start' />Purchase orders</TabsTrigger>
+          <TabsTrigger value='suppliers'><Building2 data-icon='inline-start' />Suppliers</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value='orders'>
+          <Card>
+            <CardHeader className='gap-4 sm:flex-row sm:items-center sm:justify-between'>
+              <div><CardTitle>Purchase order register</CardTitle><CardDescription>Draft, dispatch and receive supplier orders.</CardDescription></div>
+              <div className='flex gap-2'>
+                <Select value={statusFilter || 'all'} onValueChange={value => {
+                  setStatusFilter(value === 'all' || !value ? '' : value as PurchaseOrderStatus)
+                  setOrderPage(1)
+                }}>
+                  <SelectTrigger aria-label='Filter purchase orders by status' className='w-48'><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectGroup>{orderStatuses.map(status => <SelectItem key={status.value || 'all'} value={status.value || 'all'}>{status.label}</SelectItem>)}</SelectGroup></SelectContent>
+                </Select>
+                <Button aria-label='Refresh purchase orders' variant='outline' size='icon' onClick={() => setRefresh(value => value + 1)}><RefreshCw /></Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className='overflow-x-auto'>
+                <Table>
+                  <TableHeader><TableRow><TableHead>Order</TableHead><TableHead>Supplier</TableHead><TableHead>Receiving location</TableHead><TableHead>Created by</TableHead><TableHead>Total</TableHead><TableHead>Status</TableHead><TableHead className='text-right'>Actions</TableHead></TableRow></TableHeader>
+                  <TableBody>
+                    {loading ? Array.from({ length: 5 }, (_, row) => <TableRow key={row}>{Array.from({ length: 7 }, (_, cell) => <TableCell key={cell}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>) :
+                      orders.map(order => (
+                        <TableRow key={order.id}>
+                          <TableCell><div className='flex flex-col gap-1'><span className='font-medium'>{order.order_number}</span><span className='text-xs text-muted-foreground'>{new Date(order.created_at).toLocaleDateString('en-GH')}</span></div></TableCell>
+                          <TableCell>{order.supplier?.name ?? '—'}</TableCell>
+                          <TableCell>{order.location?.name ?? '—'}</TableCell>
+                          <TableCell>{order.creator?.name ?? '—'}</TableCell>
+                          <TableCell>{money(order.total)}</TableCell>
+                          <TableCell><Badge variant={statusVariant(order.status)}>{orderStatusName(order.status)}</Badge></TableCell>
+                          <TableCell><div className='flex justify-end gap-1'>
+                            <Button size='icon' variant='ghost' aria-label={`View ${order.order_number}`} onClick={() => void openOrder(order)}><Eye /></Button>
+                            {order.status === 'draft' && <Button size='sm' variant='outline' onClick={() => void openOrder(order)}><Send data-icon='inline-start' />Review / send</Button>}
+                            {['ordered', 'partially_received'].includes(order.status) && <Button size='sm' variant='outline' onClick={() => void openOrder(order)}>Receive goods</Button>}
+                          </div></TableCell>
+                        </TableRow>
+                      ))}
+                    {!loading && !orders.length && <TableRow><TableCell colSpan={7} className='py-12 text-center text-muted-foreground'>No purchase orders match this status.</TableCell></TableRow>}
+                  </TableBody>
+                </Table>
+              </div>
+              <Pagination page={orderPage} lastPage={orderLastPage} total={orderTotal} loading={loading} onPage={setOrderPage} />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value='suppliers'>
+          <Card>
+            <CardHeader className='gap-4 sm:flex-row sm:items-center sm:justify-between'>
+              <div><CardTitle>Supplier directory</CardTitle><CardDescription>Contact and tax details for purchasing records.</CardDescription></div>
+              <div className='relative w-full sm:w-72'><Search className='absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground' /><Input className='pl-9' aria-label='Search suppliers' placeholder='Search suppliers' value={supplierSearchInput} onChange={event => setSupplierSearchInput(event.target.value)} /></div>
+            </CardHeader>
+            <CardContent>
+              <div className='overflow-x-auto'>
+                <Table>
+                  <TableHeader><TableRow><TableHead>Supplier</TableHead><TableHead>Contact</TableHead><TableHead>Phone</TableHead><TableHead>Email</TableHead><TableHead>Tax ID</TableHead><TableHead>Address</TableHead><TableHead className='text-right'>Action</TableHead></TableRow></TableHeader>
+                  <TableBody>
+                    {supplierLoading ? Array.from({ length: 4 }, (_, row) => <TableRow key={row}>{Array.from({ length: 7 }, (_, cell) => <TableCell key={cell}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>) :
+                      suppliers.map(supplier => <TableRow key={supplier.id}><TableCell className='font-medium'>{supplier.name}</TableCell><TableCell>{supplier.contact_name || '—'}</TableCell><TableCell>{supplier.phone || '—'}</TableCell><TableCell>{supplier.email || '—'}</TableCell><TableCell>{supplier.tax_id || '—'}</TableCell><TableCell><span className='block max-w-56 truncate'>{supplier.address || '—'}</span></TableCell><TableCell className='text-right'><Button size='sm' variant='outline' onClick={() => editSupplier(supplier)}>Edit</Button></TableCell></TableRow>)}
+                    {!supplierLoading && !suppliers.length && <TableRow><TableCell colSpan={7} className='py-12 text-center text-muted-foreground'>{supplierSearch ? 'No suppliers match this search.' : 'No suppliers have been added.'}</TableCell></TableRow>}
+                  </TableBody>
+                </Table>
+              </div>
+              <Pagination page={supplierPage} lastPage={supplierLastPage} total={supplierTotal} loading={supplierLoading} onPage={setSupplierPage} />
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      <Dialog open={supplierDialogOpen} onOpenChange={setSupplierDialogOpen}>
+        <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-xl'>
+          <DialogHeader><DialogTitle>{editingSupplier ? 'Edit supplier' : 'Add supplier'}</DialogTitle><DialogDescription>Keep supplier contact and tax details accurate for purchase records.</DialogDescription></DialogHeader>
+          <form onSubmit={event => void saveSupplier(event)}>
+            <FieldGroup className='grid gap-4 sm:grid-cols-2'>
+              <Field><FieldLabel htmlFor='supplier-name'>Supplier name</FieldLabel><Input id='supplier-name' required maxLength={255} value={supplierDraft.name} onChange={event => setSupplierDraft({ ...supplierDraft, name: event.target.value })} /></Field>
+              <Field><FieldLabel htmlFor='supplier-contact'>Contact person</FieldLabel><Input id='supplier-contact' maxLength={255} value={supplierDraft.contact_name} onChange={event => setSupplierDraft({ ...supplierDraft, contact_name: event.target.value })} /></Field>
+              <Field><FieldLabel htmlFor='supplier-phone'>Phone</FieldLabel><Input id='supplier-phone' maxLength={32} value={supplierDraft.phone} onChange={event => setSupplierDraft({ ...supplierDraft, phone: event.target.value })} /></Field>
+              <Field><FieldLabel htmlFor='supplier-email'>Email</FieldLabel><Input id='supplier-email' type='email' maxLength={255} value={supplierDraft.email} onChange={event => setSupplierDraft({ ...supplierDraft, email: event.target.value })} /></Field>
+              <Field><FieldLabel htmlFor='supplier-tax-id'>Tax ID</FieldLabel><Input id='supplier-tax-id' maxLength={100} value={supplierDraft.tax_id} onChange={event => setSupplierDraft({ ...supplierDraft, tax_id: event.target.value })} /></Field>
+              <Field className='sm:col-span-2'><FieldLabel htmlFor='supplier-address'>Address</FieldLabel><Textarea id='supplier-address' maxLength={2000} value={supplierDraft.address} onChange={event => setSupplierDraft({ ...supplierDraft, address: event.target.value })} /></Field>
+            </FieldGroup>
+            <DialogFooter className='mt-6'><Button type='button' variant='outline' onClick={() => setSupplierDialogOpen(false)}>Cancel</Button><Button type='submit' disabled={busy}>{busy ? 'Saving…' : editingSupplier ? 'Save changes' : 'Add supplier'}</Button></DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={orderDialogOpen} onOpenChange={setOrderDialogOpen}>
+        <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-3xl'>
+          <DialogHeader><DialogTitle>Create purchase order</DialogTitle><DialogDescription>Save as a draft, check the line costs, then mark it as sent to the supplier.</DialogDescription></DialogHeader>
+          <form onSubmit={event => void saveOrder(event)}>
+            <FieldGroup className='grid gap-4 sm:grid-cols-2'>
+              <Field><FieldLabel>Supplier</FieldLabel><Select value={orderSupplierId || 'none'} onValueChange={value => setOrderSupplierId(value && value !== 'none' ? value : '')}><SelectTrigger><SelectValue placeholder='Select supplier' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='none'>Select supplier</SelectItem>{suppliers.map(supplier => <SelectItem key={supplier.id} value={String(supplier.id)}>{supplier.name}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
+              <Field><FieldLabel>Receive at</FieldLabel><Select value={orderLocationId || 'none'} onValueChange={value => setOrderLocationId(value && value !== 'none' ? value : '')}><SelectTrigger><SelectValue placeholder='Select location' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='none'>Select location</SelectItem>{activeLocations.map(location => <SelectItem key={location.id} value={String(location.id)}>{location.name}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
+            </FieldGroup>
+            <FieldSet className='mt-5'><FieldLegend>Order lines</FieldLegend><FieldGroup className='gap-4'>
+              {orderLines.map((line, index) => <OrderLineEditor
+                key={index}
+                line={line}
+                products={products}
+                onChange={next => setOrderLines(current => current.map((item, row) => row === index ? next : item))}
+                onRemove={() => setOrderLines(current => current.filter((_, row) => row !== index))}
+                canRemove={orderLines.length > 1}
+              />)}
+              <Button type='button' variant='outline' className='self-start' onClick={() => setOrderLines(current => [...current, blankLine()])}><Plus data-icon='inline-start' />Add line</Button>
+            </FieldGroup></FieldSet>
+            <Field className='mt-4'><FieldLabel htmlFor='purchase-notes'>Notes</FieldLabel><Textarea id='purchase-notes' maxLength={2000} value={orderNotes} onChange={event => setOrderNotes(event.target.value)} /></Field>
+            <DialogFooter className='mt-6'><Button type='button' variant='outline' onClick={() => setOrderDialogOpen(false)}>Cancel</Button><Button type='submit' disabled={busy}>{busy ? 'Creating…' : 'Create draft'}</Button></DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={orderDetailOpen} onOpenChange={setOrderDetailOpen}>
+        <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-3xl'>
+          <DialogHeader><DialogTitle>{selectedOrder?.order_number ?? 'Purchase order'}</DialogTitle><DialogDescription>{selectedOrder ? `${selectedOrder.supplier?.name ?? 'Supplier'} · ${selectedOrder.location?.name ?? 'Location'} · ${orderStatusName(selectedOrder.status)}` : 'Loading order details…'}</DialogDescription></DialogHeader>
+          {!selectedOrder ? <Skeleton className='h-40 w-full' /> : <>
+            <div className='flex flex-wrap items-center justify-between gap-3 rounded-md border p-4'>
+              <div className='flex flex-col gap-1'><span className='text-sm text-muted-foreground'>Order total</span><strong className='text-xl'>{money(selectedOrder.total)}</strong></div>
+              <Badge variant={statusVariant(selectedOrder.status)}>{orderStatusName(selectedOrder.status)}</Badge>
+              {selectedOrder.status === 'draft' && <Button disabled={busy} onClick={() => void sendOrder()}><Send data-icon='inline-start' />Mark sent to supplier</Button>}
+            </div>
+            <div className='overflow-x-auto'>
+              <Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Ordered</TableHead><TableHead>Received</TableHead><TableHead>Remaining</TableHead><TableHead>Unit cost</TableHead><TableHead>Line total</TableHead></TableRow></TableHeader><TableBody>{selectedOrder.items?.map(item => <TableRow key={item.id}><TableCell><div className='flex flex-col gap-1'><span>{item.product.name}</span><span className='text-xs text-muted-foreground'>{item.variant?.sku ?? item.product.sku}</span></div></TableCell><TableCell>{item.quantity_ordered} {item.product.unit ?? ''}</TableCell><TableCell>{item.quantity_received}</TableCell><TableCell>{Math.max(0, Number(item.quantity_ordered) - Number(item.quantity_received)).toFixed(3)}</TableCell><TableCell>{money(item.unit_cost)}</TableCell><TableCell>{money(item.line_total)}</TableCell></TableRow>)}</TableBody></Table>
+            </div>
+            {['ordered', 'partially_received'].includes(selectedOrder.status) && (
+              <form onSubmit={event => void postReceipt(event)}>
+                <FieldSet><FieldLegend>Receive goods</FieldLegend><FieldGroup className='gap-3'>
+                  {selectedOrder.items?.filter(item => Number(item.quantity_ordered) > Number(item.quantity_received)).map(item => <Field key={item.id}>
+                    <FieldLabel htmlFor={`receive-${item.id}`}>{item.product.name} · Remaining {Math.max(0, Number(item.quantity_ordered) - Number(item.quantity_received)).toFixed(3)}</FieldLabel>
+                    <Input id={`receive-${item.id}`} type='number' min='0' max={Math.max(0, Number(item.quantity_ordered) - Number(item.quantity_received))} step='0.001' value={receiveQuantities[item.id] ?? ''} onChange={event => setReceiveQuantities(current => ({ ...current, [item.id]: event.target.value }))} placeholder='Quantity received' />
+                  </Field>)}
+                  <Field><FieldLabel htmlFor='receipt-notes'>Receipt notes</FieldLabel><Textarea id='receipt-notes' maxLength={2000} value={receiptNotes} onChange={event => setReceiptNotes(event.target.value)} placeholder='Optional delivery or condition notes' /></Field>
+                </FieldGroup></FieldSet>
+                <DialogFooter className='mt-4'><Button type='submit' disabled={busy}>{busy ? 'Recording…' : 'Record goods received'}</Button></DialogFooter>
+              </form>
+            )}
+            {Boolean(selectedOrder.receipts?.length) && <div className='flex flex-col gap-3 border-t pt-4'><h3 className='font-medium'>Receipt history</h3>{selectedOrder.receipts?.map(receipt => <div key={receipt.id} className='rounded-md border p-3'><div className='flex flex-wrap justify-between gap-2'><span className='font-medium'>{receipt.receipt_number}</span><span className='text-sm text-muted-foreground'>{new Date(receipt.received_at).toLocaleString('en-GH')}</span></div><p className='mt-1 text-sm text-muted-foreground'>{receipt.location?.name ?? selectedOrder.location?.name} · {receipt.receiver?.name ?? 'Receiver'}{receipt.notes ? ` · ${receipt.notes}` : ''}</p><div className='mt-2 flex flex-col gap-1'>{receipt.items.map(item => <span key={item.id} className='text-sm'>{item.product?.name ?? 'Product'}: {item.quantity} received</span>)}</div></div>)}</div>}
+            {selectedOrder.notes && <p className='text-sm text-muted-foreground'>Order notes: {selectedOrder.notes}</p>}
+          </>}
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+const OrderLineEditor = ({
+  line,
+  products,
+  onChange,
+  onRemove,
+  canRemove,
+}: {
+  line: PurchaseLineDraft
+  products: CatalogProduct[]
+  onChange: (line: PurchaseLineDraft) => void
+  onRemove: () => void
+  canRemove: boolean
+}) => {
+  const [variantResult, setVariantResult] = useState<{ productId: string; values: ProductVariant[] }>({
+    productId: '',
+    values: [],
+  })
+
+  const variants = variantResult.productId === line.product_id ? variantResult.values : []
+
+  useEffect(() => {
+    let active = true
+
+    if (!line.product_id) {
+      return () => { active = false }
+    }
+
+    void getProductVariants(Number(line.product_id))
+      .then(result => {
+        if (active) setVariantResult({ productId: line.product_id, values: result.filter(variant => variant.is_active) })
+      })
+      .catch(error => toast.error(error instanceof Error ? error.message : 'Could not load product variants.'))
+
+    return () => { active = false }
+  }, [line.product_id])
+
+  return (
+    <div className='grid items-end gap-3 rounded-md border p-3 sm:grid-cols-[1.4fr_1.2fr_110px_130px_auto]'>
+      <Field><FieldLabel>Product</FieldLabel><Select value={line.product_id || 'none'} onValueChange={value => onChange({ ...line, product_id: value && value !== 'none' ? value : '', product_variant_id: '' })}><SelectTrigger><SelectValue placeholder='Select product' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='none'>Select product</SelectItem>{products.map(product => <SelectItem key={product.id} value={String(product.id)}>{product.name} · {product.sku}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
+      <Field><FieldLabel>Variant</FieldLabel><Select value={line.product_variant_id || 'base'} disabled={!line.product_id} onValueChange={value => onChange({ ...line, product_variant_id: value && value !== 'base' ? value : '' })}><SelectTrigger><SelectValue placeholder='Base product' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='base'>Base product</SelectItem>{variants.map(variant => <SelectItem key={variant.id} value={String(variant.id)}>{variant.sku}{variant.barcode ? ` · ${variant.barcode}` : ''}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
+      <Field><FieldLabel>Quantity</FieldLabel><Input required type='number' min='0.001' step='0.001' value={line.quantity} onChange={event => onChange({ ...line, quantity: event.target.value })} /></Field>
+      <Field><FieldLabel>Unit cost (GHS)</FieldLabel><Input required type='number' min='0' step='0.01' value={line.unit_cost} onChange={event => onChange({ ...line, unit_cost: event.target.value })} /></Field>
+      <Button type='button' variant='ghost' disabled={!canRemove} onClick={onRemove}>Remove</Button>
+    </div>
+  )
+}
+
+const Pagination = ({ page, lastPage, total, loading, onPage }: {
+  page: number
+  lastPage: number
+  total: number
+  loading: boolean
+  onPage: (page: number) => void
+}) => (
+  <div className='flex items-center justify-between border-t pt-4'>
+    <p className='text-sm text-muted-foreground'>{total} records · Page {page} of {lastPage}</p>
+    <div className='flex gap-2'>
+      <Button size='sm' variant='outline' disabled={page <= 1 || loading} onClick={() => onPage(page - 1)}>Previous</Button>
+      <Button size='sm' variant='outline' disabled={page >= lastPage || loading} onClick={() => onPage(page + 1)}>Next</Button>
+    </div>
+  </div>
+)
+
+export default PurchasingPage

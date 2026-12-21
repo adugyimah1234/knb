@@ -16,6 +16,7 @@ class SaleReturn extends Model
         'reason',
         'notes',
         'status',
+        'completed_at',
         'subtotal',
         'tax_total',
         'total',
@@ -27,6 +28,7 @@ class SaleReturn extends Model
             'subtotal' => 'decimal:2',
             'tax_total' => 'decimal:2',
             'total' => 'decimal:2',
+            'completed_at' => 'datetime',
         ];
     }
 

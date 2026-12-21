@@ -147,6 +147,8 @@ class SaleService
                 $unitCost = $variant?->cost_price ?? $product->cost_price;
                 $unitPriceCents = (int) round((float) $unitPrice * 100);
                 $lineTotalCents = (int) round($unitPriceCents * $quantity);
+                $discountCents = (int) round((float) ($item['discount_amount'] ?? 0) * 100);
+                $taxableLineTotalCents = max(0, $lineTotalCents - $discountCents);
                 $lineTaxCents = 0;
                 $taxBreakdown = [];
                 $taxRates = $catalogSnapshotItem !== null
@@ -160,13 +162,14 @@ class SaleService
                 foreach ($taxRates as $taxRate) {
                     $rate = (float) data_get($taxRate, 'rate');
                     $isCompound = (bool) data_get($taxRate, 'is_compound');
-                    $taxBaseCents = $lineTotalCents + ($isCompound ? $lineTaxCents : 0);
+                    $taxBaseCents = $taxableLineTotalCents + ($isCompound ? $lineTaxCents : 0);
                     $taxAmountCents = (int) round($taxBaseCents * $rate / 100);
                     $lineTaxCents += $taxAmountCents;
                     $taxBreakdown[] = [
                         'name' => data_get($taxRate, 'name'),
                         'code' => data_get($taxRate, 'code'),
                         'rate' => data_get($taxRate, 'rate'),
+                        'taxable_base' => number_format($taxBaseCents / 100, 2, '.', ''),
                         'amount' => number_format($taxAmountCents / 100, 2, '.', ''),
                     ];
                 }
@@ -192,8 +195,12 @@ class SaleService
             $paymentMethod = $attributes['payment_method'] ?? 'online';
             $subtotal = number_format($subtotalCents / 100, 2, '.', '');
             $taxTotal = number_format($taxTotalCents / 100, 2, '.', '');
-            $total = number_format(($subtotalCents + $taxTotalCents) / 100, 2, '.', '');
-            $totalBaseCents = (int) round(($subtotalCents + $taxTotalCents) * $exchangeRate);
+            $discount = (float) ($attributes['discount_total'] ?? 0);
+            $shipping = (float) ($attributes['shipping_total'] ?? 0);
+            $discountCents = (int) round($discount * 100);
+            $shippingCents = (int) round($shipping * 100);
+            $total = number_format(max(0, $subtotalCents - $discountCents + $taxTotalCents + $shippingCents) / 100, 2, '.', '');
+            $totalBaseCents = (int) round((max(0, $subtotalCents - $discountCents + $taxTotalCents + $shippingCents)) * $exchangeRate);
             $redemption = null;
             if (isset($attributes['points_to_redeem'])) {
                 if ($source !== 'pos' || $status !== 'paid' || empty($attributes['customer_id'])) {
@@ -302,9 +309,14 @@ class SaleService
                 'external_order_id' => $attributes['external_order_id'] ?? null,
                 'external_payload_hash' => $attributes['external_payload_hash'] ?? null,
                 'customer_id' => $attributes['customer_id'] ?? null,
+                'coupon_id' => $attributes['coupon_id'] ?? null,
                 'customer_name' => $attributes['customer_name'] ?? null,
                 'customer_phone' => $attributes['customer_phone'] ?? null,
                 'customer_email' => $attributes['customer_email'] ?? null,
+                'billing_address' => $attributes['billing_address'] ?? null,
+                'shipping_address' => $attributes['shipping_address'] ?? null,
+                'discount_total' => number_format($discountCents / 100, 2, '.', ''),
+                'shipping_total' => number_format($shippingCents / 100, 2, '.', ''),
                 'subtotal' => $subtotal,
                 'tax_total' => $taxTotal,
                 'total' => $total,

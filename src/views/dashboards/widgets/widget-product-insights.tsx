@@ -36,7 +36,7 @@ const orderPlacedChartData = [
 const orderPlacedChartConfig = {
   orders: {
     label: 'Orders',
-    color: 'color-mix(in oklab, var(--primary) 10%, transparent)'
+    color: '#13a89e'
   }
 } satisfies ChartConfig
 

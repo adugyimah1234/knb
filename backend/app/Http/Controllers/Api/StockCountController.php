@@ -8,6 +8,7 @@ use App\Models\StockCountItem;
 use App\Models\ProductVariant;
 use App\Models\StoreLocation;
 use App\Services\InventoryStockService;
+use App\Services\AccountingPostingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -210,8 +211,9 @@ class StockCountController extends Controller
         Request $request,
         StockCount $stockCount,
         InventoryStockService $stockService,
+        AccountingPostingService $accountingPostingService,
     ): JsonResponse {
-        $count = DB::transaction(function () use ($request, $stockCount, $stockService) {
+        $count = DB::transaction(function () use ($request, $stockCount, $stockService, $accountingPostingService) {
             $count = StockCount::query()->lockForUpdate()->findOrFail($stockCount->id);
             if ($count->status !== 'submitted') {
                 throw ValidationException::withMessages(['status' => ['Only submitted counts can be approved.']]);
@@ -241,7 +243,7 @@ class StockCountController extends Controller
                 } else {
                     $balance = $stockService->remove($product, $count->store_location_id, abs($differenceMilli), $item->product_variant_id);
                 }
-                $stockService->recordMovement(
+                $movement = $stockService->recordMovement(
                     $product,
                     $request->user()->id,
                     $count->store_location_id,
@@ -251,7 +253,9 @@ class StockCountController extends Controller
                     $item->note ?: "Approved stock count variance for {$count->count_number}",
                     $balance,
                     $item->product_variant_id,
+                    $stockService->unitCost($product, $item->product_variant_id),
                 );
+                $accountingPostingService->recordStockAdjustment($movement);
             }
 
             $count->update([

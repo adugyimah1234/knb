@@ -27,6 +27,7 @@ class DatabaseSeeder extends Seeder
         }
 
         $this->call(RbacSeeder::class);
+        $this->call(GhanaStandardTaxRatesSeeder::class);
 
         $admin = User::firstOrCreate(
             ['email' => $email],

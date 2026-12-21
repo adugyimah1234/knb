@@ -14,6 +14,8 @@ class TaxRate extends Model
         'name',
         'code',
         'rate',
+        'is_compound',
+        'position',
         'is_active',
     ];
 

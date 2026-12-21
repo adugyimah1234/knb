@@ -14,6 +14,7 @@ class InventoryTransferItem extends Model
         'requested_quantity',
         'dispatched_quantity',
         'received_quantity',
+        'unit_cost_snapshot',
         'discrepancy_note',
     ];
 
@@ -23,6 +24,7 @@ class InventoryTransferItem extends Model
             'requested_quantity' => 'decimal:3',
             'dispatched_quantity' => 'decimal:3',
             'received_quantity' => 'decimal:3',
+            'unit_cost_snapshot' => 'decimal:4',
         ];
     }
 

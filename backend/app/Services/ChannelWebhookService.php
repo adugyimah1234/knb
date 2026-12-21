@@ -20,6 +20,14 @@ class ChannelWebhookService
         'shipment.created',
         'customer.updated',
         'loyalty.balance_changed',
+        'order.created',
+        'order.updated',
+        'order.deleted',
+        'product.created',
+        'product.deleted',
+        'customer.created',
+        'refund.created',
+        'coupon.updated',
     ];
 
     public function queueEvent(string $event, array $data, ?int $channelId = null): void
@@ -42,12 +50,31 @@ class ChannelWebhookService
                 'channel_webhook_subscription_id' => $subscription->id,
                 'event_id' => $eventId,
                 'event' => $event,
+                'topic' => $this->wooTopic($event),
                 'payload' => $payload,
                 'status' => 'pending',
                 'next_attempt_at' => now(),
             ]);
             DB::afterCommit(fn () => DeliverChannelWebhook::dispatch($delivery->id));
         }
+    }
+
+    private function wooTopic(string $event): string
+    {
+        return match ($event) {
+            'order.status_changed' => 'order.updated',
+            'shipment.created' => 'shipment.created',
+            'customer.updated' => 'customer.updated',
+            'loyalty.balance_changed' => 'customer.updated',
+            'product.updated', 'price.updated', 'availability.changed' => 'product.updated',
+            'order.created' => 'order.created',
+            'order.deleted' => 'order.deleted',
+            'product.created' => 'product.created',
+            'product.deleted' => 'product.deleted',
+            'refund.created' => 'refund.created',
+            'coupon.updated' => 'coupon.updated',
+            default => $event,
+        };
     }
 
     public function availabilityChanged(Product $product, int $locationId, ?int $productVariantId = null): void

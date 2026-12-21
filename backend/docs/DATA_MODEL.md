@@ -44,13 +44,13 @@ Store identity, currency, timezone, tax, receipts and integrations should be con
 
 ### Inventory and procurement
 
-- `inventory_movements`: append-only stock movement history.
+- `inventory_movements`: append-only stock movement history, including unit-cost snapshots where the movement drives an accounting variance.
 - `location_stock`: on-hand and reserved balance per location/product/variant.
 - `product_units`, `product_unit_conversions`: reusable units and product-specific pack/carton/single conversion factors.
 - `product_batches`: lot/serial, supplier, purchase reference, expiration and cost.
 - `stock_reservations`: quantities reserved by carts, orders or other workflows.
 - `stock_counts`, `stock_count_items`: draft/counting/submitted/approved counts for products or variants, per-line physical-count timestamps, and approved variances.
-- `inventory_transfers`, `inventory_transfer_items`: location-to-location product or variant requests, reservations, dispatches, receipts and discrepancies.
+- `inventory_transfers`, `inventory_transfer_items`: location-to-location product or variant requests, reservations, dispatches, receipts, discrepancies, and dispatch-time unit-cost snapshots for shortage posting.
 - `suppliers`, `supplier_products`: supplier records and supplier-specific item cost/lead times.
 - `purchase_requisitions`, `purchase_requisition_items`: internal purchase requests and approvals.
 - `purchase_orders`, `purchase_order_items`: supplier orders for products or variants and ordered/received quantities.
@@ -78,7 +78,7 @@ Store identity, currency, timezone, tax, receipts and integrations should be con
 - `sale_status_events`: append-only order lifecycle history.
 - `sale_items`: product/variant, sold quantity, price/tax and unit-cost snapshots.
 - `sale_payments`: tender lines preserving original amount/currency and exchange-rate/base-amount snapshots.
-- `sale_returns`, `sale_return_items`: approved returned items, condition and refund basis.
+- `sale_returns`, `sale_return_items`: completed-return timestamp, returned items, condition and refund basis.
 - `refunds`: refund tender, reference, provider response and processing status.
 
 An order is represented by one `sales` record regardless of sales channel; `source` distinguishes POS, website, marketplace, and future channels. Sale item names, price, tax and address snapshots preserve historical receipts even when catalog/customer data changes.
@@ -111,14 +111,25 @@ Authentication remains on `users`; employee-specific and potentially sensitive H
 - `cashier_shifts`: opening float, expected/count totals and cashier reconciliation.
 - `cash_movements`: sale-linked receipt, withdrawal, deposit and adjustment records.
 - `expense_categories`, `expenses`, `expense_attachments`: operational spend, approval and receipt evidence.
-- `bank_accounts`, `bank_transactions`: accounts and imported/reconciled statement activity.
-- `ledger_accounts`, `ledger_entries`: general ledger posting structure and debit/credit entries.
+- `bank_accounts`, `bank_transactions`: accounts and imported/reconciled statement activity; bank accounts link to their cash-equivalent ledger account.
+- `bank_statement_imports`, `bank_statement_lines`: statement periods, signed transactions, exact ledger-line matches, and reconciliation status.
+- `supplier_bills`, `supplier_bill_lines`, `supplier_bill_settlements`, `supplier_debit_notes`: supplier invoices matched to purchase-order receipt lines, independent approval state, immutable payment settlements, credit adjustments, and currency snapshots.
+- `ledger_accounts`, `ledger_entries`: general ledger posting structure and debit/credit entries; journal ledger accounts also record cash-equivalent status and cash-flow activity classification.
 - `fiscal_periods`, `journal_entries`, `journal_entry_lines`: non-overlapping open/closed periods and immutable balanced double-entry journals.
+- `journal_entries` with `source_type` values `opening_balance` and `year_end_close`: approved initial balance postings and period-end income/expense closing entries; annual period close creates the next open fiscal period.
 - `cost_centres`: optional shop/channel dimensions assigned to journal lines.
 - `accounting_posting_rules`, `accounting_posting_events`: configurable source-to-account mappings and durable pending/posted event status.
+- `currency_revaluation_runs`, `currency_revaluation_items`: dated revaluation drafts linked to independent journal approval, with per-account foreign balances, effective rates, carrying values, and adjustments.
+- `inventory_valuation_configs`, `inventory_valuation_reconciliations`: configured base-currency inventory asset accounts and daily valuation-versus-ledger snapshots/alerts.
 - `account_budgets`: account and period budget targets, optionally split by cost centre.
+- `fixed_assets`: acquisition cost and currency snapshots, useful life and depreciation policy, ledger-account assignments, approval status, accumulated depreciation, and posted acquisition/disposal journal references.
+- `fixed_asset_depreciation_runs`, `fixed_asset_depreciation_items`: one posted month-end run and journal per period, with per-asset depreciation and accumulated-balance snapshots.
+- `recurring_journals`, `recurring_journal_lines`: active recurrence schedules and balanced journal templates; generated entries remain ordinary drafts subject to independent approval.
+- `journal_entry_attachments`: private, append-only document metadata linked to journal entries; file contents live on the private filesystem disk and are served through authenticated downloads.
 
 Financial posting should be transactional and balanced. Avoid deriving financial history from mutable product or sale summaries alone.
+
+Currency revaluations are prepared at `POST /api/accounting/currency-revaluations`; draft journals require independent approval. Inventory valuation is compared against explicitly configured asset accounts using current product/variant cost, with a daily scheduled snapshot and dashboard history. Tax return reports aggregate immutable sale tax snapshots and completed return credits, but do not submit data to GRA.
 
 ### Integrations and operations
 
