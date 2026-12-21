@@ -56,4 +56,9 @@ class SalesChannel extends Model
     {
         return $this->hasMany(ApiClient::class);
     }
+
+    public function webhookSubscriptions(): HasMany
+    {
+        return $this->hasMany(ChannelWebhookSubscription::class);
+    }
 }

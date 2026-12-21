@@ -10,9 +10,11 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class ProviderIntegrationController extends Controller
 {
@@ -282,13 +284,29 @@ class ProviderIntegrationController extends Controller
             'content' => ['required', 'string', 'max:100000'],
         ]);
 
-        $notification = $emailService->sendTestMessage(
-            $integration,
-            $request->user(),
-            $data['recipient'],
-            $data['subject'],
-            $data['content'],
-        );
+        try {
+            $notification = $emailService->sendTestMessage(
+                $integration,
+                $request->user(),
+                $data['recipient'],
+                $data['subject'],
+                $data['content'],
+            );
+        } catch (Throwable $exception) {
+            Log::warning('SMTP integration test email failed.', [
+                'integration_id' => $integration->id,
+                'exception' => $exception,
+            ]);
+            $integration->update([
+                'connection_status' => 'failed',
+                'last_tested_at' => now(),
+                'last_error' => 'SMTP test failed. Check the hostname, port, encryption, and credentials.',
+            ]);
+
+            return response()->json([
+                'message' => 'SMTP test failed. Check the hostname, port, encryption, and credentials, then try again.',
+            ], 502);
+        }
         $integration->update([
             'connection_status' => 'connected',
             'last_tested_at' => now(),
@@ -458,9 +476,25 @@ class ProviderIntegrationController extends Controller
             ]);
         }
 
-        if (trim((string) ($credentials['host'] ?? '')) === '' || trim((string) ($credentials['from_name'] ?? '')) === '') {
+        $host = $credentials['host'] ?? null;
+        $isValidHostname = is_string($host)
+            && $host === trim($host)
+            && (
+                filter_var($host, FILTER_VALIDATE_IP) !== false
+                || preg_match(
+                    '/\A(?=.{1,253}\z)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*\.?\z/D',
+                    $host,
+                ) === 1
+            );
+        if (! $isValidHostname) {
             throw ValidationException::withMessages([
-                'credentials' => ['SMTP host and sender name are required.'],
+                'credentials.host' => ['Enter a bare SMTP hostname (for example, smtp.example.com), not a website URL.'],
+            ]);
+        }
+
+        if (trim((string) ($credentials['from_name'] ?? '')) === '') {
+            throw ValidationException::withMessages([
+                'credentials.from_name' => ['An SMTP sender name is required.'],
             ]);
         }
     }

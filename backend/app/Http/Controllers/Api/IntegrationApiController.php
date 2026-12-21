@@ -5,8 +5,11 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ChannelWebhookSubscription;
 use App\Models\ChannelWebhookDelivery;
+use App\Models\Brand;
+use App\Models\Category;
 use App\Models\Customer;
 use App\Models\Product;
+use App\Models\ProductTag;
 use App\Models\ProductVariant;
 use App\Models\Coupon;
 use App\Models\Sale;
@@ -22,6 +25,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -37,7 +41,75 @@ class IntegrationApiController extends Controller
             'delete' => ['sometimes', 'array', 'max:100'],
             'create.*.name' => ['required_with:create', 'string', 'max:255'],
             'create.*.sku' => ['required_with:create', 'string', 'max:128'],
+            'create.*.slug' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'create.*.barcode' => ['sometimes', 'nullable', 'string', 'max:128'],
+            'create.*.regular_price' => ['sometimes', 'numeric', 'min:0'],
+            'create.*.sale_price' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'create.*.cost_price' => ['sometimes', 'numeric', 'min:0'],
+            'create.*.stock' => ['sometimes', 'numeric', 'min:0'],
+            'create.*.status' => ['sometimes', Rule::in(['draft', 'pending', 'publish', 'private'])],
+            'create.*.product_type' => ['sometimes', Rule::in(['simple', 'variable', 'grouped', 'external'])],
+            'create.*.manage_stock' => ['sometimes', 'boolean'],
+            'create.*.stock_status' => ['sometimes', Rule::in(['instock', 'outofstock', 'onbackorder'])],
+            'create.*.is_active' => ['sometimes', 'boolean'],
+            'create.*.is_web_visible' => ['sometimes', 'boolean'],
+            'create.*.description' => ['sometimes', 'nullable', 'string'],
+            'create.*.short_description' => ['sometimes', 'nullable', 'string'],
+            'create.*.weight' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'create.*.length' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'create.*.width' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'create.*.height' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'create.*.tax_status' => ['sometimes', Rule::in(['taxable', 'shipping', 'none'])],
+            'create.*.tax_class' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'create.*.catalog_visibility' => ['sometimes', Rule::in(['visible', 'catalog', 'search', 'hidden'])],
+            'create.*.virtual' => ['sometimes', 'boolean'],
+            'create.*.downloadable' => ['sometimes', 'boolean'],
+            'create.*.is_featured' => ['sometimes', 'boolean'],
+            'create.*.external_url' => ['sometimes', 'nullable', 'url', 'max:2048'],
+            'create.*.button_text' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'create.*.purchase_note' => ['sometimes', 'nullable', 'string', 'max:5000'],
+            'create.*.brand' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'create.*.categories' => ['sometimes', 'array', 'max:50'],
+            'create.*.categories.*' => ['required', 'string', 'max:255'],
+            'create.*.tags' => ['sometimes', 'array', 'max:100'],
+            'create.*.tags.*' => ['required', 'string', 'max:255'],
+            'create.*.meta_data' => ['sometimes', 'nullable', 'array'],
             'update.*.id' => ['required_with:update', 'integer'],
+            'update.*.name' => ['sometimes', 'string', 'max:255'],
+            'update.*.sku' => ['sometimes', 'string', 'max:128'],
+            'update.*.slug' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'update.*.barcode' => ['sometimes', 'nullable', 'string', 'max:128'],
+            'update.*.regular_price' => ['sometimes', 'numeric', 'min:0'],
+            'update.*.sale_price' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'update.*.cost_price' => ['sometimes', 'numeric', 'min:0'],
+            'update.*.stock' => ['sometimes', 'numeric', 'min:0'],
+            'update.*.status' => ['sometimes', Rule::in(['draft', 'pending', 'publish', 'private'])],
+            'update.*.product_type' => ['sometimes', Rule::in(['simple', 'variable', 'grouped', 'external'])],
+            'update.*.manage_stock' => ['sometimes', 'boolean'],
+            'update.*.stock_status' => ['sometimes', Rule::in(['instock', 'outofstock', 'onbackorder'])],
+            'update.*.is_active' => ['sometimes', 'boolean'],
+            'update.*.is_web_visible' => ['sometimes', 'boolean'],
+            'update.*.description' => ['sometimes', 'nullable', 'string'],
+            'update.*.short_description' => ['sometimes', 'nullable', 'string'],
+            'update.*.weight' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'update.*.length' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'update.*.width' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'update.*.height' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'update.*.tax_status' => ['sometimes', Rule::in(['taxable', 'shipping', 'none'])],
+            'update.*.tax_class' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'update.*.catalog_visibility' => ['sometimes', Rule::in(['visible', 'catalog', 'search', 'hidden'])],
+            'update.*.virtual' => ['sometimes', 'boolean'],
+            'update.*.downloadable' => ['sometimes', 'boolean'],
+            'update.*.is_featured' => ['sometimes', 'boolean'],
+            'update.*.external_url' => ['sometimes', 'nullable', 'url', 'max:2048'],
+            'update.*.button_text' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'update.*.purchase_note' => ['sometimes', 'nullable', 'string', 'max:5000'],
+            'update.*.brand' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'update.*.categories' => ['sometimes', 'array', 'max:50'],
+            'update.*.categories.*' => ['required', 'string', 'max:255'],
+            'update.*.tags' => ['sometimes', 'array', 'max:100'],
+            'update.*.tags.*' => ['required', 'string', 'max:255'],
+            'update.*.meta_data' => ['sometimes', 'nullable', 'array'],
         ]);
         $results = ['created' => [], 'updated' => [], 'deleted' => [], 'failed' => []];
         DB::transaction(function () use ($data, $request, &$results) {
@@ -59,9 +131,26 @@ class IntegrationApiController extends Controller
                         'stock_status' => $row['stock_status'] ?? 'instock',
                         'is_active' => $row['is_active'] ?? true,
                         'is_web_visible' => $row['is_web_visible'] ?? true,
+                        'slug' => $row['slug'] ?? Str::slug($row['name']),
+                        'description' => $row['description'] ?? null,
+                        'short_description' => $row['short_description'] ?? null,
+                        'weight' => $row['weight'] ?? null,
+                        'length' => $row['length'] ?? null,
+                        'width' => $row['width'] ?? null,
+                        'height' => $row['height'] ?? null,
+                        'tax_status' => $row['tax_status'] ?? 'taxable',
+                        'tax_class' => $row['tax_class'] ?? null,
+                        'catalog_visibility' => $row['catalog_visibility'] ?? 'visible',
+                        'virtual' => $row['virtual'] ?? false,
+                        'downloadable' => $row['downloadable'] ?? false,
+                        'is_featured' => $row['is_featured'] ?? false,
+                        'external_url' => $row['external_url'] ?? null,
+                        'button_text' => $row['button_text'] ?? null,
+                        'purchase_note' => $row['purchase_note'] ?? null,
                         'meta_data' => $row['meta_data'] ?? null,
                     ]);
                     $channel->products()->syncWithoutDetaching([$product->id => ['is_published' => true]]);
+                    $this->syncProductTaxonomies($product, $row);
                     $results['created'][] = ['id' => $product->id, 'sku' => $product->sku];
                 } catch (\Throwable $exception) {
                     $results['failed'][] = ['operation' => 'create', 'index' => $index, 'error' => $exception->getMessage()];
@@ -74,12 +163,15 @@ class IntegrationApiController extends Controller
                         'name', 'sku', 'barcode', 'regular_price', 'sale_price', 'cost_price',
                         'stock', 'status', 'product_type', 'manage_stock', 'stock_status',
                         'is_active', 'is_web_visible', 'description', 'short_description',
-                        'weight', 'length', 'width', 'height', 'meta_data',
+                        'weight', 'length', 'width', 'height', 'meta_data', 'slug',
+                        'tax_status', 'tax_class', 'catalog_visibility', 'virtual', 'downloadable',
+                        'is_featured', 'external_url', 'button_text', 'purchase_note',
                     ];
                     $product->update(array_intersect_key($row, array_flip($allowed)));
                     if (array_key_exists('regular_price', $row) && ! array_key_exists('price', $row)) {
                         $product->update(['price' => $row['regular_price']]);
                     }
+                    $this->syncProductTaxonomies($product, $row);
                     $results['updated'][] = ['id' => $product->id, 'sku' => $product->sku];
                 } catch (\Throwable $exception) {
                     $results['failed'][] = ['operation' => 'update', 'index' => $index, 'error' => $exception->getMessage()];
@@ -131,15 +223,30 @@ class IntegrationApiController extends Controller
         return response()->json(['data' => $this->productPayload($product, $channel)]);
     }
 
+    public function uploadProductMedia(Request $request, int $productId): JsonResponse
+    {
+        $product = $this->channel($request)->products()->whereKey($productId)->firstOrFail();
+
+        return app(ProductMediaController::class)->store($request, $product);
+    }
+
     public function categories(Request $request): JsonResponse
     {
         $channel = $this->channel($request);
-        $categoryIds = $channel->products()
+        $productIds = $channel->products()
+            ->wherePivot('is_published', true)
+            ->where('products.is_active', true)
+            ->select('products.id');
+        $primaryCategoryIds = $channel->products()
             ->wherePivot('is_published', true)
             ->where('products.is_active', true)
             ->whereNotNull('products.category_id')
             ->select('products.category_id');
-        $categories = DB::table('categories')
+        $categoryIds = DB::table('category_product')
+            ->whereIn('product_id', $productIds)
+            ->select('category_id')
+            ->union($primaryCategoryIds);
+        $categories = Category::query()
             ->where('is_active', true)
             ->whereIn('id', $categoryIds)
             ->orderBy('sort_order')
@@ -147,6 +254,37 @@ class IntegrationApiController extends Controller
             ->get(['id', 'parent_id', 'name', 'slug', 'description', 'image']);
 
         return response()->json(['data' => $categories]);
+    }
+
+    public function brands(Request $request): JsonResponse
+    {
+        $channel = $this->channel($request);
+        $productIds = $channel->products()
+            ->wherePivot('is_published', true)
+            ->where('products.is_active', true)
+            ->select('products.id');
+        $brands = Brand::query()
+            ->where('is_active', true)
+            ->whereIn('id', Product::query()->whereIn('id', $productIds)->select('brand_id'))
+            ->orderBy('name')
+            ->get(['id', 'name', 'slug', 'description', 'website']);
+
+        return response()->json(['data' => $brands]);
+    }
+
+    public function tags(Request $request): JsonResponse
+    {
+        $channel = $this->channel($request);
+        $productIds = $channel->products()
+            ->wherePivot('is_published', true)
+            ->where('products.is_active', true)
+            ->select('products.id');
+        $tags = ProductTag::query()
+            ->whereHas('products', fn ($query) => $query->whereIn('products.id', $productIds))
+            ->orderBy('name')
+            ->get(['id', 'name', 'slug']);
+
+        return response()->json(['data' => $tags]);
     }
 
     public function prices(Request $request): JsonResponse
@@ -750,7 +888,10 @@ class IntegrationApiController extends Controller
                 '/products' => ['get' => ['summary' => 'List published channel products']],
                 '/products/batch' => ['post' => ['summary' => 'Create, update, or deactivate products in batch']],
                 '/products/{id}' => ['get' => ['summary' => 'Read a published product']],
+                '/products/{id}/media' => ['post' => ['summary' => 'Upload product images to a channel product']],
                 '/categories' => ['get' => ['summary' => 'List published product categories']],
+                '/brands' => ['get' => ['summary' => 'List brands used by published products']],
+                '/tags' => ['get' => ['summary' => 'List tags used by published products']],
                 '/prices' => ['get' => ['summary' => 'Read channel prices and quantity tiers']],
                 '/availability' => ['get' => ['summary' => 'Read channel available-to-promise stock']],
                 '/orders' => ['post' => ['summary' => 'Create an idempotent order and reserve stock']],
@@ -807,10 +948,19 @@ class IntegrationApiController extends Controller
         $media = DB::table('product_media')
             ->where('product_id', $product->id)
             ->orderBy('sort_order')
-            ->get(['path', 'alt_text', 'media_type', 'sort_order']);
+            ->get(['disk', 'path', 'alt_text', 'media_type', 'sort_order'])
+            ->map(fn ($item) => [
+                'url' => Storage::disk($item->disk)->url($item->path),
+                'alt_text' => $item->alt_text,
+                'media_type' => $item->media_type,
+                'sort_order' => $item->sort_order,
+            ]);
         $category = $product->category_id
-            ? DB::table('categories')->where('id', $product->category_id)->first(['id', 'name', 'slug'])
+            ? Category::query()->whereKey($product->category_id)->first(['id', 'name', 'slug', 'image'])
             : null;
+        $categories = $product->categories()->where('is_active', true)->orderBy('sort_order')->get(['categories.id', 'categories.name', 'categories.slug']);
+        $brand = $product->brand()->where('is_active', true)->first(['brands.id', 'brands.name', 'brands.slug', 'brands.website']);
+        $tags = $product->tags()->orderBy('name')->get(['product_tags.id', 'product_tags.name', 'product_tags.slug']);
 
         return [
             'id' => $product->id,
@@ -846,6 +996,9 @@ class IntegrationApiController extends Controller
             'description' => $product->description,
             'unit' => $product->unit,
             'category' => $category,
+            'categories' => $categories,
+            'brand' => $brand,
+            'tags' => $tags,
             'price' => $product->price,
             'currency' => $channel->currency,
             'weight' => $product->weight,
@@ -854,6 +1007,53 @@ class IntegrationApiController extends Controller
             'taxes' => $product->taxRates()->where('is_active', true)->get(['name', 'code', 'rate', 'is_compound']),
             'updated_at' => $product->updated_at,
         ];
+    }
+
+    private function syncProductTaxonomies(Product $product, array $row): void
+    {
+        if (array_key_exists('brand', $row)) {
+            $brandId = null;
+            if (is_string($row['brand']) && trim($row['brand']) !== '') {
+                $name = trim($row['brand']);
+                $brand = Brand::firstOrCreate(
+                    ['slug' => Str::slug($name)],
+                    ['name' => $name, 'is_active' => true],
+                );
+                $brandId = $brand->id;
+            }
+            $product->update(['brand_id' => $brandId]);
+        }
+
+        if (array_key_exists('categories', $row)) {
+            $categoryIds = collect($row['categories'])
+                ->map(function (string $name) {
+                    $name = trim($name);
+                    return Category::firstOrCreate(
+                        ['slug' => Str::slug($name)],
+                        ['name' => $name, 'is_active' => true],
+                    )->id;
+                })
+                ->unique()
+                ->values()
+                ->all();
+            $product->categories()->sync($categoryIds);
+            $product->update(['category_id' => $categoryIds[0] ?? null]);
+        }
+
+        if (array_key_exists('tags', $row)) {
+            $tagIds = collect($row['tags'])
+                ->map(function (string $name) {
+                    $name = trim($name);
+                    return ProductTag::firstOrCreate(
+                        ['slug' => Str::slug($name)],
+                        ['name' => $name],
+                    )->id;
+                })
+                ->unique()
+                ->values()
+                ->all();
+            $product->tags()->sync($tagIds);
+        }
     }
 
     private function availableQuantity(?object $stock, int $safetyStockMilli): string

@@ -27,6 +27,9 @@ use App\Http\Controllers\Api\OfflineSaleSyncController;
 use App\Http\Controllers\Api\MarketplaceController;
 use App\Http\Controllers\Api\StoreApiController;
 use App\Http\Controllers\Api\ProductImportExportController;
+use App\Http\Controllers\Api\ProductMediaController;
+use App\Http\Controllers\Api\ProductReviewController;
+use App\Http\Controllers\Api\ProductTaxonomyController;
 use App\Http\Controllers\Api\CommerceConfigurationController;
 use App\Http\Controllers\Api\PaymentWebhookController;
 use App\Http\Controllers\Api\PayrollController;
@@ -70,6 +73,8 @@ Route::middleware(['marketplace.key', 'throttle:60,1'])->prefix('marketplace')->
 });
 
 Route::prefix('store/v1')->middleware('throttle:120,1')->group(function () {
+    Route::get('/products/{product}/reviews', [ProductReviewController::class, 'storefrontIndex']);
+    Route::post('/products/{product}/reviews', [ProductReviewController::class, 'submitStorefrontReview'])->middleware('throttle:5,1');
     Route::get('/cart', [StoreApiController::class, 'cart']);
     Route::post('/cart/items', [StoreApiController::class, 'addItem']);
     Route::put('/cart/items/{itemId}', [StoreApiController::class, 'updateItem']);
@@ -90,6 +95,9 @@ Route::prefix('integration/v1')->group(function () {
         Route::get('/products/{productId}', [IntegrationApiController::class, 'product'])->whereNumber('productId')->middleware('integration.scope:catalog:read');
         Route::post('/products/batch', [IntegrationApiController::class, 'batchProducts'])->middleware('integration.scope:catalog:write');
         Route::get('/categories', [IntegrationApiController::class, 'categories'])->middleware('integration.scope:catalog:read');
+        Route::get('/brands', [IntegrationApiController::class, 'brands'])->middleware('integration.scope:catalog:read');
+        Route::get('/tags', [IntegrationApiController::class, 'tags'])->middleware('integration.scope:catalog:read');
+        Route::post('/products/{productId}/media', [IntegrationApiController::class, 'uploadProductMedia'])->whereNumber('productId')->middleware('integration.scope:catalog:write');
         Route::get('/prices', [IntegrationApiController::class, 'prices'])->middleware('integration.scope:catalog:read');
         Route::get('/availability', [IntegrationApiController::class, 'availability'])->middleware('integration.scope:availability:read');
         Route::post('/orders', [IntegrationApiController::class, 'createOrder'])->middleware('integration.scope:orders:write');
@@ -119,11 +127,25 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
 
     Route::get('/products', [ProductController::class, 'index'])->middleware('permission:catalog.products.view');
     Route::get('/products/{product}', [ProductController::class, 'show'])->middleware('permission:catalog.products.view');
+    Route::get('/catalog/brands', [ProductTaxonomyController::class, 'brands'])->middleware('permission:catalog.products.view');
+    Route::post('/catalog/brands', [ProductTaxonomyController::class, 'storeBrand'])->middleware('permission:catalog.products.create');
+    Route::patch('/catalog/brands/{brand}', [ProductTaxonomyController::class, 'updateBrand'])->middleware('permission:catalog.products.update');
+    Route::post('/catalog/brands/{brand}/logo', [ProductTaxonomyController::class, 'uploadBrandLogo'])->middleware('permission:catalog.products.update');
+    Route::get('/catalog/categories', [ProductTaxonomyController::class, 'categories'])->middleware('permission:catalog.products.view');
+    Route::post('/catalog/categories', [ProductTaxonomyController::class, 'storeCategory'])->middleware('permission:catalog.products.create');
+    Route::patch('/catalog/categories/{category}', [ProductTaxonomyController::class, 'updateCategory'])->middleware('permission:catalog.products.update');
+    Route::post('/catalog/categories/{category}/image', [ProductTaxonomyController::class, 'uploadCategoryImage'])->middleware('permission:catalog.products.update');
+    Route::get('/catalog/tags', [ProductTaxonomyController::class, 'tags'])->middleware('permission:catalog.products.view');
+    Route::post('/catalog/tags', [ProductTaxonomyController::class, 'storeTag'])->middleware('permission:catalog.products.create');
+    Route::patch('/catalog/tags/{tag}', [ProductTaxonomyController::class, 'updateTag'])->middleware('permission:catalog.products.update');
+    Route::delete('/catalog/tags/{tag}', [ProductTaxonomyController::class, 'destroyTag'])->middleware('permission:catalog.products.delete');
     Route::get('/products/{product}/variants', [ProductVariantController::class, 'index'])->middleware('permission:catalog.variants.view');
     Route::post('/products/{product}/variants', [ProductVariantController::class, 'store'])->middleware('permission:catalog.variants.create');
     Route::patch('/products/{product}/variants/{variant}', [ProductVariantController::class, 'update'])->middleware('permission:catalog.variants.update');
     Route::delete('/products/{product}/variants/{variant}', [ProductVariantController::class, 'destroy'])->middleware('permission:catalog.variants.delete');
     Route::post('/products', [ProductController::class, 'store'])->middleware('permission:catalog.products.create');
+    Route::post('/products/{product}/media', [ProductMediaController::class, 'store'])->middleware('permission:catalog.products.update');
+    Route::delete('/products/{product}/media/{media}', [ProductMediaController::class, 'destroy'])->middleware('permission:catalog.products.update');
     Route::post('/products/import', [ProductImportExportController::class, 'import'])->middleware('permission:catalog.products.create');
     Route::get('/products/import/template', [ProductImportExportController::class, 'template'])->middleware('permission:catalog.products.view');
     Route::post('/products/export', [ProductImportExportController::class, 'export'])->middleware('permission:catalog.products.view');
@@ -326,6 +348,8 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
     Route::post('/hr/payroll/runs/{payrollRun}/cancel', [PayrollController::class, 'cancel'])->middleware('permission:hr.payroll.update');
 
     Route::prefix('admin')->group(function () {
+        Route::get('/product-reviews', [ProductReviewController::class, 'index'])->middleware('permission:catalog.products.view');
+        Route::patch('/product-reviews/{review}/moderate', [ProductReviewController::class, 'moderate'])->middleware('permission:catalog.products.update');
         Route::get('/sales-channels', [SalesChannelController::class, 'index'])->middleware('permission:integrations.api-clients.view');
         Route::post('/sales-channels', [SalesChannelController::class, 'store'])->middleware('permission:integrations.api-clients.create');
         Route::patch('/sales-channels/{channel}', [SalesChannelController::class, 'update'])->middleware('permission:integrations.api-clients.update');
@@ -336,6 +360,10 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
         Route::post('/sales-channels/{channel}/clients/{client}/rotate', [SalesChannelController::class, 'rotateClient'])->middleware('permission:integrations.api-clients.update');
         Route::delete('/sales-channels/{channel}/clients/{client}', [SalesChannelController::class, 'revokeClient'])->middleware('permission:integrations.api-clients.update');
         Route::get('/sales-channels/{channel}/requests', [SalesChannelController::class, 'requests'])->middleware('permission:integrations.api-clients.view');
+        Route::get('/sales-channels/{channel}/webhooks', [SalesChannelController::class, 'webhooks'])->middleware('permission:integrations.api-clients.view');
+        Route::post('/sales-channels/{channel}/webhooks', [SalesChannelController::class, 'createWebhook'])->middleware('permission:integrations.api-clients.create');
+        Route::patch('/sales-channels/{channel}/webhooks/{subscription}', [SalesChannelController::class, 'updateWebhook'])->middleware('permission:integrations.api-clients.update');
+        Route::post('/sales-channels/{channel}/webhooks/{subscription}/rotate', [SalesChannelController::class, 'rotateWebhookSecret'])->middleware('permission:integrations.api-clients.update');
         Route::get('/sales-channels/{channel}/webhook-deliveries', [SalesChannelController::class, 'webhookDeliveries'])->middleware('permission:integrations.api-clients.view');
         Route::post('/sales-channels/{channel}/webhook-deliveries/{delivery}/replay', [SalesChannelController::class, 'replayWebhook'])->middleware('permission:integrations.api-clients.update');
         Route::get('/modules', [AccessControlController::class, 'modules'])->middleware('permission:administration.modules.view');

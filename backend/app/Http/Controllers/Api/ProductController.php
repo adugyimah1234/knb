@@ -22,6 +22,11 @@ class ProductController extends Controller
             ->with([
                 'taxRates:id,name,code,rate,is_compound',
                 'locationStocks.location:id,name,code',
+                'brand:id,name,slug',
+                'primaryCategory:id,name,slug',
+                'categories:id,name,slug,parent_id',
+                'tags:id,name,slug',
+                'media:id,product_id,product_variant_id,disk,path,alt_text,media_type,sort_order',
             ])
             ->when($request->boolean('active_only', true), fn ($query) => $query->where('is_active', true))
             ->when($request->filled('q'), function ($query) use ($request) {
@@ -32,6 +37,12 @@ class ProductController extends Controller
                     ->orWhere('barcode', 'like', $term));
             })
             ->when($request->filled('category'), fn ($query) => $query->where('category', $request->string('category')))
+            ->when($request->filled('brand_id'), fn ($query) => $query->where('brand_id', $request->integer('brand_id')))
+            ->when($request->filled('category_id'), fn ($query) => $query->where(function ($products) use ($request) {
+                $products->where('category_id', $request->integer('category_id'))
+                    ->orWhereHas('categories', fn ($categories) => $categories->whereKey($request->integer('category_id')));
+            }))
+            ->when($request->filled('tag_id'), fn ($query) => $query->whereHas('tags', fn ($tags) => $tags->whereKey($request->integer('tag_id'))))
             ->orderBy('name')
             ->paginate(min($request->integer('per_page', 25), 100));
 
@@ -45,6 +56,12 @@ class ProductController extends Controller
             'sku' => ['required', 'string', 'max:100', 'unique:products,sku'],
             'barcode' => ['nullable', 'string', 'max:100', 'unique:products,barcode'],
             'category' => ['nullable', 'string', 'max:100'],
+            'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
+            'category_id' => ['nullable', 'integer', 'exists:categories,id'],
+            'category_ids' => ['sometimes', 'array', 'max:50'],
+            'category_ids.*' => ['required', 'integer', 'distinct', 'exists:categories,id'],
+            'tag_ids' => ['sometimes', 'array', 'max:100'],
+            'tag_ids.*' => ['required', 'integer', 'distinct', 'exists:product_tags,id'],
             'unit' => ['required', 'string', 'max:32'],
             'price' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
             'cost_price' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],
@@ -63,6 +80,13 @@ class ProductController extends Controller
             unset($data['opening_stock_location_id']);
             $taxRateIds = $data['tax_rate_ids'] ?? [];
             unset($data['tax_rate_ids']);
+            $categoryIds = $data['category_ids'] ?? (isset($data['category_id']) ? [$data['category_id']] : []);
+            unset($data['category_ids']);
+            if (! array_key_exists('category_id', $data) && $categoryIds !== []) {
+                $data['category_id'] = $categoryIds[0];
+            }
+            $tagIds = $data['tag_ids'] ?? [];
+            unset($data['tag_ids']);
 
             $product = Product::create([
                 ...$data,
@@ -72,6 +96,8 @@ class ProductController extends Controller
                 'is_active' => true,
             ]);
             $product->taxRates()->sync($taxRateIds);
+            $product->categories()->sync($categoryIds);
+            $product->tags()->sync($tagIds);
 
             if ($openingStock > 0) {
                 $location = $openingLocationId
@@ -99,9 +125,17 @@ class ProductController extends Controller
 
             return $product;
         });
-        app(ChannelWebhookService::class)->productUpdated($product);
+        $product->load([
+            'taxRates:id,name,code,rate,is_compound',
+            'brand:id,name,slug',
+            'primaryCategory:id,name,slug',
+            'categories:id,name,slug,parent_id',
+            'tags:id,name,slug',
+            'media:id,product_id,product_variant_id,disk,path,alt_text,media_type,sort_order',
+        ]);
+        app(ChannelWebhookService::class)->productCreated($product);
 
-        return response()->json(['data' => $product->load('taxRates:id,name,code,rate,is_compound')], 201);
+        return response()->json(['data' => $product], 201);
     }
 
     public function show(Product $product): JsonResponse
@@ -109,6 +143,11 @@ class ProductController extends Controller
         return response()->json(['data' => $product->load([
             'inventoryMovements' => fn ($query) => $query->latest()->limit(10),
             'inventoryMovements.user:id,name',
+            'brand:id,name,slug',
+            'primaryCategory:id,name,slug',
+            'categories:id,name,slug,parent_id',
+            'tags:id,name,slug',
+            'media:id,product_id,product_variant_id,disk,path,alt_text,media_type,sort_order',
         ])]);
     }
 
@@ -119,6 +158,12 @@ class ProductController extends Controller
             'sku' => ['sometimes', 'required', 'string', 'max:100', Rule::unique('products', 'sku')->ignore($product->id)],
             'barcode' => ['sometimes', 'nullable', 'string', 'max:100', Rule::unique('products', 'barcode')->ignore($product->id)],
             'category' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'brand_id' => ['sometimes', 'nullable', 'integer', 'exists:brands,id'],
+            'category_id' => ['sometimes', 'nullable', 'integer', 'exists:categories,id'],
+            'category_ids' => ['sometimes', 'array', 'max:50'],
+            'category_ids.*' => ['required', 'integer', 'distinct', 'exists:categories,id'],
+            'tag_ids' => ['sometimes', 'array', 'max:100'],
+            'tag_ids.*' => ['required', 'integer', 'distinct', 'exists:product_tags,id'],
             'unit' => ['sometimes', 'required', 'string', 'max:32'],
             'price' => ['sometimes', 'required', 'numeric', 'min:0', 'decimal:0,2'],
             'cost_price' => ['sometimes', 'numeric', 'min:0', 'decimal:0,2'],
@@ -131,13 +176,33 @@ class ProductController extends Controller
 
         $previousPrice = (string) $product->price;
         $taxRateIds = $data['tax_rate_ids'] ?? null;
+        $categoryIds = $data['category_ids'] ?? (array_key_exists('category_id', $data) ? [$data['category_id']] : null);
+        $tagIds = $data['tag_ids'] ?? null;
         unset($data['tax_rate_ids']);
+        unset($data['category_ids']);
+        unset($data['tag_ids']);
+        if ($categoryIds !== null) {
+            $data['category_id'] = $categoryIds[0] ?? null;
+        }
         $product->update($data);
         if ($taxRateIds !== null) {
             $product->taxRates()->sync($taxRateIds);
         }
+        if ($categoryIds !== null) {
+            $product->categories()->sync($categoryIds);
+        }
+        if ($tagIds !== null) {
+            $product->tags()->sync($tagIds);
+        }
 
-        $product = $product->refresh()->load('taxRates:id,name,code,rate,is_compound');
+        $product = $product->refresh()->load([
+            'taxRates:id,name,code,rate,is_compound',
+            'brand:id,name,slug',
+            'primaryCategory:id,name,slug',
+            'categories:id,name,slug,parent_id',
+            'tags:id,name,slug',
+            'media:id,product_id,product_variant_id,disk,path,alt_text,media_type,sort_order',
+        ]);
         app(ChannelWebhookService::class)->productUpdated($product);
         if (isset($data['price']) && $previousPrice !== (string) $product->price) {
             app(ChannelWebhookService::class)->priceChanged($product);

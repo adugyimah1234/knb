@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type FormEvent } from 'react'
 
-import { Archive, CirclePlus, Package, Pencil, RefreshCw, Search, Tags } from 'lucide-react'
+import { Archive, CirclePlus, Download, LoaderCircle, MessageSquareText, Package, Pencil, RefreshCw, Search, Settings2, Tags, Trash2, Upload } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -21,21 +21,36 @@ import { ApiError, clearAccessToken, getAccessToken } from '@/lib/retail-api'
 import {
   createProduct,
   createProductVariant,
+  deleteProductMedia,
+  getCatalogTaxonomies,
   getProductVariants,
   getProducts,
+  downloadProductImportTemplate,
+  importProducts,
+  uploadProductMedia,
   updateProduct,
   updateProductVariant,
   type CatalogProduct,
+  type CatalogBrand,
+  type CatalogCategory,
+  type CatalogTag,
+  type ProductMedia,
+  type ProductImportResult,
   type ProductPayload,
   type ProductVariant,
 } from '@/lib/catalog-inventory-api'
 import { getAdminLocations, getAdminTaxRates, type StoreLocationRecord, type TaxRateRecord } from '@/lib/admin-settings-api'
+import CatalogTaxonomyManager from '@/views/pages/catalog/catalog-taxonomy-manager'
+import ProductReviewManager from '@/views/pages/catalog/product-review-manager'
 
 type Draft = {
   name: string
   sku: string
   barcode: string
   category: string
+  brandId: string
+  categoryIds: number[]
+  tagIds: number[]
   unit: string
   price: string
   cost: string
@@ -47,17 +62,39 @@ type Draft = {
 }
 
 const blankDraft = (location = ''): Draft => ({
-  name: '', sku: '', barcode: '', category: '', unit: 'each', price: '', cost: '0',
+  name: '', sku: '', barcode: '', category: '', brandId: '', categoryIds: [], tagIds: [], unit: 'each', price: '', cost: '0',
   reorder: '0', expiry: '', opening: '0', location, taxes: [],
 })
 
 const money = (value: string | number) => new Intl.NumberFormat('en-GH', { style: 'currency', currency: 'GHS' }).format(Number(value) || 0)
+
+const downloadBlob = (blob: Blob, fileName: string) => {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+
+  link.href = url
+  link.download = fileName
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+const csvCell = (value: string | number) => {
+  const text = String(value)
+  const safeText = /^[\t\r=+\-@]/.test(text) ? `'${text}` : text
+
+  return `"${safeText.replace(/"/g, '""')}"`
+}
 
 const CatalogPage = () => {
   const router = useRouter()
   const [products, setProducts] = useState<CatalogProduct[]>([])
   const [locations, setLocations] = useState<StoreLocationRecord[]>([])
   const [taxes, setTaxes] = useState<TaxRateRecord[]>([])
+  const [brands, setBrands] = useState<CatalogBrand[]>([])
+  const [categories, setCategories] = useState<CatalogCategory[]>([])
+  const [catalogTags, setCatalogTags] = useState<CatalogTag[]>([])
   const [page, setPage] = useState(1)
   const [lastPage, setLastPage] = useState(1)
   const [total, setTotal] = useState(0)
@@ -67,6 +104,17 @@ const CatalogPage = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [taxonomyDialogOpen, setTaxonomyDialogOpen] = useState(false)
+  const [reviewsDialogOpen, setReviewsDialogOpen] = useState(false)
+  const [imageFiles, setImageFiles] = useState<File[]>([])
+  const [productMedia, setProductMedia] = useState<ProductMedia[]>([])
+  const [importDialogOpen, setImportDialogOpen] = useState(false)
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importMode, setImportMode] = useState<'create' | 'upsert'>('create')
+  const [importResult, setImportResult] = useState<ProductImportResult | null>(null)
+  const [importError, setImportError] = useState<string | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false)
   const [editing, setEditing] = useState<CatalogProduct | null>(null)
   const [draft, setDraft] = useState<Draft>(blankDraft())
   const [saving, setSaving] = useState(false)
@@ -112,10 +160,11 @@ const CatalogPage = () => {
       setError(null)
 
       try {
-        const [result, locationResult, taxResult] = await Promise.all([
+        const [result, locationResult, taxResult, taxonomyResult] = await Promise.all([
           getProducts({ page, query, perPage: 25, activeOnly: false }),
           getAdminLocations(),
           getAdminTaxRates(),
+          getCatalogTaxonomies(),
         ])
 
         if (!active) return
@@ -124,6 +173,9 @@ const CatalogPage = () => {
         setTotal(result.total)
         setLocations(locationResult)
         setTaxes(taxResult)
+        setBrands(taxonomyResult.brands)
+        setCategories(taxonomyResult.categories)
+        setCatalogTags(taxonomyResult.tags)
       } catch (cause) {
         if (!active) return
         setError(cause instanceof Error ? cause.message : 'Could not load products.')
@@ -143,7 +195,90 @@ const CatalogPage = () => {
 
     setEditing(null)
     setDraft(blankDraft(primary ? String(primary.id) : ''))
+    setProductMedia([])
+    setImageFiles([])
     setDialogOpen(true)
+  }
+
+  const startImport = () => {
+    setImportFile(null)
+    setImportMode('create')
+    setImportResult(null)
+    setImportError(null)
+    setImportDialogOpen(true)
+  }
+
+  const downloadTemplate = async () => {
+    setDownloadingTemplate(true)
+
+    try {
+      const blob = await downloadProductImportTemplate()
+
+      downloadBlob(blob, 'woocommerce-products-template.csv')
+    } catch (cause) {
+      onError(cause)
+    } finally {
+      setDownloadingTemplate(false)
+    }
+  }
+
+  const downloadImportErrorReport = () => {
+    const errors = importResult?.errors ?? []
+
+    if (!errors.length || !importResult) return
+
+    const rows = [
+      ['row', 'error'],
+      ...errors.map(({ row, error }) => [row, error]),
+    ]
+
+    const csv = rows.map(row => row.map(csvCell).join(',')).join('\r\n')
+
+    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `product-import-errors-${importResult.id}.csv`)
+  }
+
+  const submitProductImport = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    if (!importFile) {
+      setImportError('Choose a CSV file to upload.')
+
+      return
+    }
+
+    if (!importFile.name.toLowerCase().endsWith('.csv')) {
+      setImportError('Choose a .csv file. Excel workbooks are not supported.')
+
+      return
+    }
+
+    if (importFile.size > 20 * 1024 * 1024) {
+      setImportError('The CSV file must be 20 MB or smaller.')
+
+      return
+    }
+
+    setImportError(null)
+    setImportResult(null)
+    setImporting(true)
+
+    try {
+      const result = await importProducts(importFile, importMode)
+
+      setImportResult(result)
+      setRefresh(current => current + 1)
+
+      if (result.failed_rows > 0) {
+        toast.error(`Import processed ${result.processed_rows} of ${result.total_rows} rows. ${result.failed_rows} need attention.`)
+      } else {
+        toast.success(`Import processed ${result.processed_rows} product rows.`)
+      }
+    } catch (cause) {
+      setImportError(cause instanceof Error ? cause.message : 'The CSV import could not be completed.')
+      onError(cause)
+    } finally {
+      setImporting(false)
+    }
   }
 
   const startEdit = (product: CatalogProduct) => {
@@ -151,10 +286,15 @@ const CatalogPage = () => {
     setDraft({
       name: product.name, sku: product.sku, barcode: product.barcode ?? '',
       category: product.category ?? '', unit: product.unit, price: product.price,
+      brandId: product.brand_id ? String(product.brand_id) : '',
+      categoryIds: product.categories?.length ? product.categories.map(category => category.id) : (product.category_id ? [product.category_id] : []),
+      tagIds: product.tags?.map(tag => tag.id) ?? [],
       cost: product.cost_price, reorder: product.reorder_level, expiry: product.expiry_date ?? '',
       opening: '0', location: String(activeLocations.find(item => item.is_primary)?.id ?? ''),
       taxes: (product.tax_rates ?? []).map(tax => tax.id),
     })
+    setProductMedia(product.media ?? [])
+    setImageFiles([])
     setDialogOpen(true)
   }
 
@@ -165,30 +305,59 @@ const CatalogPage = () => {
     const payload: ProductPayload = {
       name: draft.name.trim(), sku: draft.sku.trim(), barcode: draft.barcode.trim() || null,
       category: draft.category.trim() || null, unit: draft.unit.trim(), price: draft.price,
+      brand_id: draft.brandId ? Number(draft.brandId) : null,
+      category_id: draft.categoryIds[0] ?? null,
+      category_ids: draft.categoryIds,
+      tag_ids: draft.tagIds,
       cost_price: draft.cost || '0', reorder_level: draft.reorder || '0',
       expiry_date: draft.expiry || null, tax_rate_ids: draft.taxes,
     }
 
     try {
+      let productId: number
+
       if (editing) {
-        await updateProduct(editing.id, payload)
-        toast.success('Product updated.')
+        productId = (await updateProduct(editing.id, payload)).id
       } else {
         const opening = Number(draft.opening)
 
-        await createProduct({
+        productId = (await createProduct({
           ...payload, opening_stock: draft.opening || '0',
           ...(opening > 0 && draft.location ? { opening_stock_location_id: Number(draft.location) } : {}),
-        })
-        toast.success('Product created.')
+        })).id
       }
 
+      if (imageFiles.length) {
+        try {
+          await uploadProductMedia(productId, imageFiles)
+        } catch (cause) {
+          onError(cause)
+          toast.error('The product was saved, but its images could not be uploaded.')
+          setRefresh(current => current + 1)
+
+          return
+        }
+      }
+
+      toast.success(editing ? 'Product updated.' : 'Product created.')
       setDialogOpen(false)
       setRefresh(current => current + 1)
     } catch (cause) {
       onError(cause)
     } finally {
       setSaving(false)
+    }
+  }
+
+  const removeProductMedia = async (media: ProductMedia) => {
+    if (!editing) return
+
+    try {
+      await deleteProductMedia(editing.id, media.id)
+      setProductMedia(current => current.filter(item => item.id !== media.id))
+      toast.success('Product image removed.')
+    } catch (cause) {
+      onError(cause)
     }
   }
 
@@ -252,7 +421,12 @@ const CatalogPage = () => {
           <h1 className='text-2xl font-semibold tracking-tight'>Products</h1>
           <p className='text-sm text-muted-foreground'>Maintain sellable items, pricing, tax treatment and stock thresholds.</p>
         </div>
-        <Button onClick={startCreate}><CirclePlus data-icon='inline-start' />Add product</Button>
+        <div className='flex flex-wrap gap-2'>
+          <Button variant='outline' onClick={() => setReviewsDialogOpen(true)}><MessageSquareText data-icon='inline-start' />Reviews</Button>
+          <Button variant='outline' onClick={() => setTaxonomyDialogOpen(true)}><Settings2 data-icon='inline-start' />Categories & brands</Button>
+          <Button variant='outline' onClick={startImport}><Upload data-icon='inline-start' />Import products</Button>
+          <Button onClick={startCreate}><CirclePlus data-icon='inline-start' />Add product</Button>
+        </div>
       </header>
       {error && !products.length && <Alert variant='destructive'><AlertDescription>{error}</AlertDescription></Alert>}
       <div className='grid gap-4 sm:grid-cols-3'>
@@ -280,7 +454,7 @@ const CatalogPage = () => {
                     return <TableRow key={product.id}>
                       <TableCell><div className='flex flex-col gap-1'><span className='font-medium'>{product.name}</span><span className='text-xs text-muted-foreground'>{product.unit}{product.expiry_date ? ` · Exp ${product.expiry_date}` : ''}</span></div></TableCell>
                       <TableCell><div className='flex flex-col gap-1'><span>{product.sku}</span><span className='text-xs text-muted-foreground'>{product.barcode || 'No barcode'}</span></div></TableCell>
-                      <TableCell>{product.category || 'Uncategorized'}</TableCell>
+                      <TableCell>{product.categories?.length ? product.categories.map(category => category.name).join(', ') : product.primary_category?.name || product.category || 'Uncategorized'}</TableCell>
                       <TableCell>{money(product.price)}</TableCell>
                       <TableCell><div className='flex flex-col gap-1'><span>{product.stock} {product.unit}</span><span className='text-xs text-muted-foreground'>Reorder at {product.reorder_level}</span>{low && <Badge variant='outline'>Reorder</Badge>}</div></TableCell>
                       <TableCell><div className='flex flex-wrap gap-1'>{product.tax_rates?.length ? product.tax_rates.map(tax => <Badge key={tax.id} variant='secondary'>{tax.code}</Badge>) : <span className='text-xs text-muted-foreground'>No tax</span>}</div></TableCell>
@@ -308,7 +482,13 @@ const CatalogPage = () => {
               <TextField id='product-name' label='Product name' required value={draft.name} onChange={name => setDraft({ ...draft, name })} />
               <TextField id='product-sku' label='SKU' required value={draft.sku} onChange={sku => setDraft({ ...draft, sku })} />
               <TextField id='product-barcode' label='Barcode' value={draft.barcode} onChange={barcode => setDraft({ ...draft, barcode })} />
-              <TextField id='product-category' label='Category' value={draft.category} onChange={category => setDraft({ ...draft, category })} />
+              <Field>
+                <FieldLabel>Brand</FieldLabel>
+                <Select value={draft.brandId || 'none'} onValueChange={value => setDraft({ ...draft, brandId: !value || value === 'none' ? '' : value })}>
+                  <SelectTrigger><SelectValue placeholder='No brand' /></SelectTrigger>
+                  <SelectContent><SelectGroup><SelectItem value='none'>No brand</SelectItem>{brands.map(brand => <SelectItem key={brand.id} value={String(brand.id)}>{brand.name}{brand.is_active ? '' : ' (archived)'}</SelectItem>)}</SelectGroup></SelectContent>
+                </Select>
+              </Field>
               <TextField id='product-unit' label='Unit of measure' required value={draft.unit} onChange={unit => setDraft({ ...draft, unit })} placeholder='each, pack, carton' />
               <TextField id='product-price' label='Selling price (GHS)' required type='number' min='0' step='0.01' value={draft.price} onChange={price => setDraft({ ...draft, price })} />
               <TextField id='product-cost' label='Cost price (GHS)' type='number' min='0' step='0.01' value={draft.cost} onChange={cost => setDraft({ ...draft, cost })} />
@@ -317,6 +497,24 @@ const CatalogPage = () => {
               {!editing && <TextField id='product-opening' label='Opening stock' type='number' min='0' step='0.001' value={draft.opening} onChange={opening => setDraft({ ...draft, opening })} />}
               {!editing && <Field><FieldLabel>Opening stock location</FieldLabel><Select value={draft.location || 'primary'} onValueChange={value => setDraft({ ...draft, location: value === 'primary' || !value ? '' : value })}><SelectTrigger><SelectValue placeholder='Primary location' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='primary'>Primary location</SelectItem>{activeLocations.map(location => <SelectItem key={location.id} value={String(location.id)}>{location.name}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>}
             </FieldGroup>
+            <FieldSet className='mt-5'><FieldLegend>Categories & tags</FieldLegend>
+              <FieldGroup className='mt-3 grid gap-2 sm:grid-cols-2'>
+                {categories.map(category => <label key={category.id} className='flex items-center gap-2 rounded-md border p-3 text-sm'><Checkbox checked={draft.categoryIds.includes(category.id)} onCheckedChange={checked => setDraft(current => ({ ...current, categoryIds: checked === true ? [...current.categoryIds, category.id] : current.categoryIds.filter(id => id !== category.id) }))} /><span>{category.name}{category.is_active ? '' : ' (archived)'}</span></label>)}
+                {!categories.some(category => category.is_active) && <p className='text-sm text-muted-foreground'>Add categories using “Categories & brands”.</p>}
+              </FieldGroup>
+              <FieldDescription className='mt-2'>Tags help organize products and sync to your connected store.</FieldDescription>
+              <FieldGroup className='mt-3 grid gap-2 sm:grid-cols-2'>
+                {catalogTags.map(tag => <label key={tag.id} className='flex items-center gap-2 rounded-md border p-3 text-sm'><Checkbox checked={draft.tagIds.includes(tag.id)} onCheckedChange={checked => setDraft(current => ({ ...current, tagIds: checked === true ? [...current.tagIds, tag.id] : current.tagIds.filter(id => id !== tag.id) }))} /><span>{tag.name}</span></label>)}
+                {!catalogTags.length && <p className='text-sm text-muted-foreground'>Add tags using “Categories & brands”.</p>}
+              </FieldGroup>
+            </FieldSet>
+            <Field className='mt-5'>
+              <FieldLabel htmlFor='product-images'>Product images</FieldLabel>
+              <Input id='product-images' type='file' accept='image/jpeg,image/png,image/webp,image/avif' multiple onChange={event => setImageFiles(Array.from(event.currentTarget.files ?? []))} />
+              <FieldDescription>Upload up to 10 JPEG, PNG, WebP or AVIF images. Maximum 10 MB per image.</FieldDescription>
+            </Field>
+            {productMedia.length > 0 && <div className='mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4'>{productMedia.map(media => <div key={media.id} className='relative overflow-hidden rounded-md border'><img src={media.url} alt={media.alt_text ?? 'Product'} className='aspect-square w-full object-cover' /><Button type='button' variant='secondary' size='icon' aria-label='Remove image' className='absolute top-2 right-2' onClick={() => void removeProductMedia(media)}><Trash2 /></Button></div>)}</div>}
+            {imageFiles.length > 0 && <p className='mt-2 text-sm text-muted-foreground'>{imageFiles.length} new image{imageFiles.length === 1 ? '' : 's'} selected</p>}
             <FieldSet className='mt-5'><FieldLegend>Tax treatment</FieldLegend><FieldDescription>Select only rates that apply to this product. Edit tax rates in Settings.</FieldDescription>
               <FieldGroup className='mt-3 grid gap-2 sm:grid-cols-2'>
                 {activeTaxes.map(tax => <label key={tax.id} className='flex items-center gap-2 rounded-md border p-3 text-sm'><Checkbox checked={draft.taxes.includes(tax.id)} onCheckedChange={checked => setDraft(current => ({ ...current, taxes: checked === true ? [...current.taxes, tax.id] : current.taxes.filter(id => id !== tax.id) }))} /><span>{tax.name} ({tax.rate}%)</span></label>)}
@@ -325,6 +523,133 @@ const CatalogPage = () => {
             </FieldSet>
             <DialogFooter className='mt-6'><Button type='button' variant='outline' onClick={() => setDialogOpen(false)}>Cancel</Button><Button type='submit' disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Create product'}</Button></DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <CatalogTaxonomyManager
+        open={taxonomyDialogOpen}
+        onOpenChange={setTaxonomyDialogOpen}
+        onChanged={() => setRefresh(current => current + 1)}
+      />
+      <ProductReviewManager open={reviewsDialogOpen} onOpenChange={setReviewsDialogOpen} />
+
+      <Dialog
+        open={importDialogOpen}
+        onOpenChange={open => {
+          if (!importing) setImportDialogOpen(open)
+        }}
+      >
+        <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-2xl'>
+          <DialogHeader>
+            <DialogTitle>Import products from CSV</DialogTitle>
+            <DialogDescription>Bring your product catalogue into RetailPro using a spreadsheet saved as CSV.</DialogDescription>
+          </DialogHeader>
+          <div className='flex flex-col gap-3 rounded-lg border bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between'>
+            <div className='flex flex-col gap-1'>
+              <p className='text-sm font-medium'>Start with the RetailPro template</p>
+              <p className='text-sm text-muted-foreground'>It includes all supported product columns and the required headers.</p>
+            </div>
+            <Button type='button' variant='outline' onClick={() => void downloadTemplate()} disabled={downloadingTemplate || importing}>
+              <Download data-icon='inline-start' />
+              {downloadingTemplate ? 'Preparing template…' : 'Download CSV template'}
+            </Button>
+          </div>
+          <form onSubmit={event => void submitProductImport(event)}>
+            <FieldGroup className='gap-4'>
+              <Field>
+                <FieldLabel htmlFor='product-import-mode'>When a SKU already exists</FieldLabel>
+                <Select
+                  value={importMode}
+                  onValueChange={value => {
+                    if (value === 'create' || value === 'upsert') setImportMode(value)
+                  }}
+                >
+                  <SelectTrigger id='product-import-mode' className='w-full'>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value='upsert'>Update the existing product</SelectItem>
+                      <SelectItem value='create'>Keep existing product unchanged</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <FieldDescription>
+                  {importMode === 'create'
+                    ? 'New SKUs are added; products with an existing SKU are left unchanged.'
+                    : 'Existing products are updated by SKU. Blank or omitted CSV fields may reset saved values, so use a complete template.'}
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor='product-import-file'>Product CSV file</FieldLabel>
+                <Input
+                  id='product-import-file'
+                  type='file'
+                  accept='.csv,text/csv'
+                  onChange={event => {
+                    setImportFile(event.currentTarget.files?.[0] ?? null)
+                    setImportResult(null)
+                    setImportError(null)
+                    event.currentTarget.value = ''
+                  }}
+                />
+                <FieldDescription>
+                  {importFile
+                    ? `${importFile.name} · ${(importFile.size / (1024 * 1024)).toFixed(2)} MB`
+                    : 'CSV only, up to 20 MB. The file must contain sku and name columns.'}
+                </FieldDescription>
+              </Field>
+              {importError && (
+                <Alert variant='destructive'>
+                  <AlertTitle>Import could not be completed</AlertTitle>
+                  <AlertDescription>{importError}</AlertDescription>
+                </Alert>
+              )}
+              {importResult && (
+                <Alert variant={importResult.failed_rows > 0 ? 'destructive' : 'default'}>
+                  <AlertTitle>
+                    {importResult.failed_rows > 0 ? 'Import finished with row errors' : 'Import complete'}
+                  </AlertTitle>
+                  <AlertDescription>
+                    Processed {importResult.processed_rows} of {importResult.total_rows} rows.
+                    {importResult.failed_rows > 0 && ` ${importResult.failed_rows} rows need attention.`}
+                  </AlertDescription>
+                </Alert>
+              )}
+              {!!importResult?.errors?.length && (
+                <div className='flex flex-col gap-3 rounded-lg border p-3'>
+                  <div className='flex flex-wrap items-center justify-between gap-2'>
+                    <p className='text-sm font-medium'>Rows that need attention ({importResult.errors.length})</p>
+                    <Button type='button' size='sm' variant='outline' onClick={downloadImportErrorReport}>
+                      <Download data-icon='inline-start' />
+                      Download error report
+                    </Button>
+                  </div>
+                  <ul className='max-h-48 overflow-y-auto rounded-md bg-muted/40 p-3 text-sm'>
+                    {importResult.errors.slice(0, 100).map((item, index) => (
+                      <li key={`${item.row}-${index}`} className='py-1'>
+                        <span className='font-medium'>Row {item.row}:</span> {item.error}
+                      </li>
+                    ))}
+                  </ul>
+                  {importResult.errors.length > 100 && (
+                    <p className='text-xs text-muted-foreground'>Showing the first 100 errors. Download the report for the full list.</p>
+                  )}
+                </div>
+              )}
+            </FieldGroup>
+            <DialogFooter className='mt-6'>
+              <Button type='button' variant='outline' onClick={() => setImportDialogOpen(false)} disabled={importing}>Close</Button>
+              <Button type='submit' disabled={!importFile || importing}>
+                {importing && <LoaderCircle className='animate-spin' data-icon='inline-start' />}
+                {importing ? 'Importing products…' : 'Import products'}
+              </Button>
+            </DialogFooter>
+          </form>
+          <div className='flex flex-col gap-1 border-t pt-4 text-xs text-muted-foreground'>
+            <p>Required: <code>sku</code> and <code>name</code>. Other supported columns are listed in the downloaded template.</p>
+            <p>WooCommerce headers for price, stock, categories, brands and tags are recognized. Image URLs are not fetched, and variation rows are reported rather than imported as separate products. Upload images here or use the Integration API media endpoint; add variants to their parent product separately.</p>
+          </div>
         </DialogContent>
       </Dialog>
 

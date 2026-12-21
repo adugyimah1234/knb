@@ -2189,6 +2189,79 @@ class RetailApiTest extends TestCase
             && $mail->messageBody === 'This is a test email.');
     }
 
+    public function test_admin_cannot_save_a_website_url_as_the_smtp_host(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/admin/integrations', [
+                'code' => 'smtp-invalid-host',
+                'name' => 'Business email',
+                'driver' => 'smtp',
+                'credentials' => [
+                    'host' => 'http://tervorasolutions.com/',
+                    'port' => '465',
+                    'username' => 'mailer@example.com',
+                    'password' => 'private-smtp-password',
+                    'encryption' => 'ssl',
+                    'from_address' => 'shop@example.com',
+                    'from_name' => 'Provisions Shop',
+                ],
+                'is_enabled' => true,
+            ])->assertUnprocessable()
+            ->assertJsonValidationErrors('credentials.host')
+            ->assertJsonFragment([
+                'Enter a bare SMTP hostname (for example, smtp.example.com), not a website URL.',
+            ]);
+
+        $this->assertDatabaseMissing('provider_integrations', ['code' => 'smtp-invalid-host']);
+    }
+
+    public function test_smtp_test_email_failure_is_sanitized_and_recorded(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $integration = ProviderIntegration::create([
+            'code' => 'smtp-test-failure',
+            'name' => 'Business email',
+            'category' => 'email',
+            'driver' => 'smtp',
+            'credentials' => [
+                'host' => 'smtp.example.com',
+                'port' => '465',
+                'username' => 'mailer@example.com',
+                'password' => 'private-smtp-password',
+                'encryption' => 'ssl',
+                'from_address' => 'shop@example.com',
+                'from_name' => 'Provisions Shop',
+            ],
+            'is_enabled' => true,
+        ]);
+        Mail::shouldReceive('mailer')
+            ->once()
+            ->andThrow(new \RuntimeException('Sensitive transport details'));
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/admin/integrations/{$integration->id}/send-test-email", [
+                'recipient' => 'owner@example.com',
+                'subject' => 'Email configuration test',
+                'content' => 'This is a test email.',
+            ])->assertStatus(502)
+            ->assertJsonPath('message', 'SMTP test failed. Check the hostname, port, encryption, and credentials, then try again.')
+            ->assertDontSee('Sensitive transport details');
+
+        $this->assertDatabaseHas('notifications', [
+            'provider_integration_id' => $integration->id,
+            'recipient' => 'owner@example.com',
+            'status' => 'failed',
+            'error' => 'SMTP provider request failed.',
+        ]);
+        $this->assertDatabaseHas('provider_integrations', [
+            'id' => $integration->id,
+            'connection_status' => 'failed',
+            'last_error' => 'SMTP test failed. Check the hostname, port, encryption, and credentials.',
+        ]);
+    }
+
     public function test_customer_email_templates_send_queued_order_messages_through_the_default_smtp_provider(): void
     {
         Mail::fake();

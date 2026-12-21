@@ -115,6 +115,11 @@ class ChannelWebhookService
         $this->publishProductEvent($product, 'product.updated');
     }
 
+    public function productCreated(Product $product): void
+    {
+        $this->publishProductEvent($product, 'product.created');
+    }
+
     public function priceChanged(Product $product): void
     {
         $this->publishProductEvent($product, 'price.updated');

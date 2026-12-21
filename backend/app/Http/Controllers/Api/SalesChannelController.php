@@ -5,22 +5,27 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ApiClient;
 use App\Models\ApiClientRequest;
+use App\Models\ChannelWebhookSubscription;
 use App\Models\ChannelWebhookDelivery;
 use App\Models\Product;
 use App\Models\SalesChannel;
 use App\Models\StoreLocation;
 use App\Jobs\DeliverChannelWebhook;
+use App\Services\ChannelWebhookService;
+use App\Services\ChannelWebhookUrlPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 
 class SalesChannelController extends Controller
 {
     private const SCOPES = [
         'catalog:read',
+        'catalog:write',
         'availability:read',
         'orders:read',
         'orders:write',
@@ -221,6 +226,87 @@ class SalesChannelController extends Controller
             ->paginate($data['per_page'] ?? 50);
 
         return response()->json(['data' => $deliveries]);
+    }
+
+    public function webhooks(SalesChannel $channel): JsonResponse
+    {
+        return response()->json([
+            'data' => $channel->webhookSubscriptions()
+                ->withCount('deliveries')
+                ->orderBy('id')
+                ->get(['id', 'sales_channel_id', 'url', 'event_types', 'is_active', 'last_delivered_at', 'created_at']),
+        ]);
+    }
+
+    public function createWebhook(Request $request, SalesChannel $channel, ChannelWebhookUrlPolicy $urlPolicy): JsonResponse
+    {
+        $data = $request->validate([
+            'url' => ['required', 'url', 'max:2048'],
+            'event_types' => ['required', 'array', 'min:1'],
+            'event_types.*' => ['required', 'string', Rule::in(ChannelWebhookService::EVENTS)],
+        ]);
+        try {
+            $urlPolicy->assertSafe($data['url']);
+        } catch (InvalidArgumentException $exception) {
+            throw ValidationException::withMessages(['url' => [$exception->getMessage()]]);
+        }
+
+        $secret = Str::random(64);
+        $subscription = $channel->webhookSubscriptions()->create([
+            'url' => $data['url'],
+            'secret' => $secret,
+            'event_types' => array_values(array_unique($data['event_types'])),
+            'is_active' => true,
+        ]);
+
+        return response()->json([
+            'data' => [
+                'subscription' => $subscription->only(['id', 'url', 'event_types', 'is_active']),
+                'secret' => $secret,
+                'secret_notice' => 'Store this webhook secret now. It cannot be retrieved again.',
+            ],
+        ], 201);
+    }
+
+    public function updateWebhook(Request $request, SalesChannel $channel, ChannelWebhookSubscription $subscription, ChannelWebhookUrlPolicy $urlPolicy): JsonResponse
+    {
+        abort_unless($subscription->sales_channel_id === $channel->id, 404);
+        $data = $request->validate([
+            'url' => ['sometimes', 'url', 'max:2048'],
+            'event_types' => ['sometimes', 'array', 'min:1'],
+            'event_types.*' => ['required_with:event_types', 'string', Rule::in(ChannelWebhookService::EVENTS)],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+        if (isset($data['url'])) {
+            try {
+                $urlPolicy->assertSafe($data['url']);
+            } catch (InvalidArgumentException $exception) {
+                throw ValidationException::withMessages(['url' => [$exception->getMessage()]]);
+            }
+        }
+        if (isset($data['event_types'])) {
+            $data['event_types'] = array_values(array_unique($data['event_types']));
+        }
+        $subscription->update($data);
+
+        return response()->json([
+            'data' => $subscription->fresh()->only(['id', 'url', 'event_types', 'is_active', 'last_delivered_at']),
+        ]);
+    }
+
+    public function rotateWebhookSecret(SalesChannel $channel, ChannelWebhookSubscription $subscription): JsonResponse
+    {
+        abort_unless($subscription->sales_channel_id === $channel->id, 404);
+        $secret = Str::random(64);
+        $subscription->update(['secret' => $secret]);
+
+        return response()->json([
+            'data' => [
+                'id' => $subscription->id,
+                'secret' => $secret,
+                'secret_notice' => 'Store this webhook secret now. It cannot be retrieved again.',
+            ],
+        ]);
     }
 
     public function replayWebhook(SalesChannel $channel, ChannelWebhookDelivery $delivery): JsonResponse

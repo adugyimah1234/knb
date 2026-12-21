@@ -539,7 +539,13 @@ const ProviderIntegrationsTab = () => {
           </CardHeader>
           <CardContent className='space-y-4'>
             <FieldGroup className='grid gap-3 sm:grid-cols-2'>
-              <PlainInput label='SMTP host' value={forms.smtp.credentials.host ?? ''} onChange={value => patchForm('smtp', { credentials: { ...forms.smtp.credentials, host: value } })} />
+              <PlainInput
+                label='SMTP server hostname'
+                value={forms.smtp.credentials.host ?? ''}
+                onChange={value => patchForm('smtp', { credentials: { ...forms.smtp.credentials, host: value } })}
+                placeholder='smtp.example.com'
+                description='Enter the hostname provided by your email provider, not your website URL. Do not include http://, https://, or a trailing slash.'
+              />
               <PlainInput label='Port' type='number' value={forms.smtp.credentials.port ?? ''} onChange={value => patchForm('smtp', { credentials: { ...forms.smtp.credentials, port: value } })} placeholder='587' />
               <PlainInput label='Username' value={forms.smtp.credentials.username ?? ''} onChange={value => patchForm('smtp', { credentials: { ...forms.smtp.credentials, username: value } })} />
               <CredentialInput label='Password' configured={smtp?.credential_fields.includes('password') ?? false} value={forms.smtp.credentials.password ?? ''} onChange={value => patchForm('smtp', { credentials: { ...forms.smtp.credentials, password: value } })} required={!smtp} />
@@ -657,6 +663,7 @@ function PlainInput({
   onChange,
   type = 'text',
   placeholder,
+  description,
 }: {
   label: string
   id?: string
@@ -664,6 +671,7 @@ function PlainInput({
   onChange: (value: string) => void
   type?: string
   placeholder?: string
+  description?: string
 }) {
   const inputId = id ?? `provider-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
 
@@ -671,6 +679,7 @@ function PlainInput({
     <Field>
       <FieldLabel htmlFor={inputId}>{label}</FieldLabel>
       <Input id={inputId} type={type} value={value} placeholder={placeholder} onChange={event => onChange(event.target.value)} />
+      {description && <FieldDescription>{description}</FieldDescription>}
     </Field>
   )
 }

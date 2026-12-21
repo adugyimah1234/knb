@@ -346,3 +346,116 @@ export const updateAdminNotificationTemplate = (id: number, payload: Notificatio
     method: 'PATCH',
     body: JSON.stringify(payload),
   })
+
+export type SalesChannelRecord = {
+  id: number
+  code: string
+  name: string
+  channel_type: 'shop_pos' | 'storefront' | 'marketplace'
+  store_location_id: number
+  currency: string
+  is_active: boolean
+  is_sandbox: boolean
+  location?: { id: number; code: string; name: string }
+  api_clients_count?: number
+}
+
+export type ApiClientRecord = {
+  id: number
+  name: string
+  key_id: string
+  scopes: string[]
+  allowed_ips: string[] | null
+  allowed_origins: string[] | null
+  rate_limit_per_minute: number
+  is_active: boolean
+  expires_at: string | null
+  created_at: string
+}
+
+export type ChannelProductRecord = {
+  id: number
+  name: string
+  sku: string
+  price: string
+  is_active: boolean
+  pivot: { is_published: boolean; published_at: string | null }
+}
+
+export type ChannelWebhookRecord = {
+  id: number
+  url: string
+  event_types: string[]
+  is_active: boolean
+  last_delivered_at: string | null
+  deliveries_count: number
+}
+
+export type WebhookDeliveryRecord = {
+  id: number
+  event_id: string
+  event: string
+  topic: string
+  status: 'pending' | 'sending' | 'delivered' | 'dead_letter'
+  attempt_count: number
+  response_status: number | null
+  created_at: string
+  subscription?: { id: number; url: string }
+}
+
+export type GeneratedCredential = {
+  secret: string
+  secret_notice: string
+  client?: { id: number; name: string; key_id: string; scopes: string[]; expires_at: string | null }
+  subscription?: { id: number; url: string; event_types: string[]; is_active: boolean }
+}
+
+export const getSalesChannels = () => apiRequest<SalesChannelRecord[]>('/admin/sales-channels')
+
+export const createSalesChannel = (payload: {
+  code: string
+  name: string
+  channel_type: SalesChannelRecord['channel_type']
+  store_location_id: number
+  currency: string
+  is_sandbox: boolean
+}) => apiRequest<SalesChannelRecord>('/admin/sales-channels', { method: 'POST', body: JSON.stringify(payload) })
+
+export const getChannelProducts = (channelId: number) =>
+  apiRequest<ChannelProductRecord[]>(`/admin/sales-channels/${channelId}/products`)
+
+export const setChannelProductPublished = (channelId: number, productId: number, isPublished: boolean) =>
+  apiRequest<{ product_id: number; is_published: boolean; published_at: string | null }>(
+    `/admin/sales-channels/${channelId}/products/${productId}`,
+    { method: 'PATCH', body: JSON.stringify({ is_published: isPublished }) }
+  )
+
+export const getChannelClients = (channelId: number) =>
+  apiRequest<ApiClientRecord[]>(`/admin/sales-channels/${channelId}/clients`)
+
+export const createChannelClient = (channelId: number, payload: { name: string; scopes: string[] }) =>
+  apiRequest<GeneratedCredential>(`/admin/sales-channels/${channelId}/clients`, { method: 'POST', body: JSON.stringify(payload) })
+
+export const rotateChannelClient = (channelId: number, clientId: number) =>
+  apiRequest<GeneratedCredential>(`/admin/sales-channels/${channelId}/clients/${clientId}/rotate`, { method: 'POST', body: '{}' })
+
+export const revokeChannelClient = (channelId: number, clientId: number) =>
+  apiRequest<{ id: number; is_active: boolean }>(`/admin/sales-channels/${channelId}/clients/${clientId}`, { method: 'DELETE' })
+
+export const getChannelWebhooks = (channelId: number) =>
+  apiRequest<ChannelWebhookRecord[]>(`/admin/sales-channels/${channelId}/webhooks`)
+
+export const createChannelWebhook = (channelId: number, payload: { url: string; event_types: string[] }) =>
+  apiRequest<GeneratedCredential>(`/admin/sales-channels/${channelId}/webhooks`, { method: 'POST', body: JSON.stringify(payload) })
+
+export const updateChannelWebhook = (channelId: number, subscriptionId: number, payload: { is_active: boolean }) =>
+  apiRequest<ChannelWebhookRecord>(`/admin/sales-channels/${channelId}/webhooks/${subscriptionId}`, { method: 'PATCH', body: JSON.stringify(payload) })
+
+export const rotateChannelWebhook = (channelId: number, subscriptionId: number) =>
+  apiRequest<GeneratedCredential>(`/admin/sales-channels/${channelId}/webhooks/${subscriptionId}/rotate`, { method: 'POST', body: '{}' })
+
+export const getChannelWebhookDeliveries = (channelId: number) =>
+  apiRequest<PaginatedData<WebhookDeliveryRecord>>(`/admin/sales-channels/${channelId}/webhook-deliveries?per_page=50`)
+
+export const replayChannelWebhookDelivery = (channelId: number, deliveryId: number) =>
+  apiRequest<WebhookDeliveryRecord>(`/admin/sales-channels/${channelId}/webhook-deliveries/${deliveryId}/replay`, { method: 'POST', body: '{}' })

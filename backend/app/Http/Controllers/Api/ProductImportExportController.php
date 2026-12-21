@@ -5,11 +5,15 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ImportJob;
 use App\Models\ExportJob;
+use App\Models\Brand;
+use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductTag;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class ProductImportExportController extends Controller
@@ -39,7 +43,27 @@ class ProductImportExportController extends Controller
             $job->update(['status' => 'failed', 'errors' => [['row' => 0, 'error' => 'CSV header is missing.']]]);
             throw ValidationException::withMessages(['file' => ['CSV header is missing.']]);
         }
-        $header = array_map(fn ($value) => strtolower(trim((string) $value)), $header);
+        $header = array_map(function ($value) {
+            $normalized = strtolower(trim(str_replace("\xEF\xBB\xBF", '', (string) $value)));
+            return [
+                'type' => 'product_type',
+                'published' => 'published',
+                'is featured?' => 'featured',
+                'visibility in catalog' => 'catalog_visibility',
+                'tax status' => 'tax_status',
+                'tax class' => 'tax_class',
+                'in stock?' => 'in_stock',
+                'backorders allowed?' => 'backorders',
+                'low stock amount' => 'low_stock_amount',
+                'categories' => 'categories',
+                'brands' => 'brand',
+                'tags' => 'tags',
+                'weight (kg)' => 'weight',
+                'length (cm)' => 'length',
+                'width (cm)' => 'width',
+                'height (cm)' => 'height',
+            ][$normalized] ?? str_replace(' ', '_', $normalized);
+        }, $header);
         $required = ['sku', 'name'];
         foreach ($required as $column) {
             if (! in_array($column, $header, true)) {
@@ -56,10 +80,15 @@ class ProductImportExportController extends Controller
             $rowNumber++;
             if ($row === [null] || $row === []) continue;
             $total++;
-            $data = array_combine($header, array_pad($row, count($header), null));
+            $data = array_combine($header, array_slice(array_pad($row, count($header), null), 0, count($header)));
             if (! $data || trim((string) ($data['sku'] ?? '')) === '' || trim((string) ($data['name'] ?? '')) === '') {
                 $failed++;
                 $errors[] = ['row' => $rowNumber, 'error' => 'SKU and name are required.'];
+                continue;
+            }
+            if (strtolower(trim((string) ($data['product_type'] ?? ''))) === 'variation') {
+                $failed++;
+                $errors[] = ['row' => $rowNumber, 'error' => 'WooCommerce variation rows are not imported as standalone products. Create the parent product, then add its variants separately.'];
                 continue;
             }
             try {
@@ -68,9 +97,13 @@ class ProductImportExportController extends Controller
                     $attributes = $this->productAttributes($data);
                     $product = Product::query()->where('sku', $sku)->first();
                     if ($product) {
-                        if ($mode === 'upsert') $product->update($attributes);
+                        if ($mode === 'upsert') {
+                            $product->update($attributes);
+                            $this->syncTaxonomies($product, $data);
+                        }
                     } else {
-                        Product::create($attributes);
+                        $product = Product::create($attributes);
+                        $this->syncTaxonomies($product, $data);
                     }
                 });
             } catch (\Throwable $exception) {
@@ -96,7 +129,7 @@ class ProductImportExportController extends Controller
             fputcsv($output, [
                 'sku', 'name', 'slug', 'status', 'product_type', 'description',
                 'short_description', 'regular_price', 'sale_price', 'cost_price',
-                'category', 'brand', 'barcode', 'unit', 'stock', 'manage_stock',
+                'categories', 'brand', 'tags', 'images', 'barcode', 'unit', 'stock', 'manage_stock',
                 'stock_status', 'low_stock_amount', 'backorders', 'is_active',
                 'tax_status', 'tax_class', 'catalog_visibility', 'featured',
                 'virtual', 'downloadable', 'weight', 'length', 'width', 'height',
@@ -122,6 +155,7 @@ class ProductImportExportController extends Controller
             'status' => 'processing',
         ]);
         $query = Product::query()
+            ->with(['categories:id,name,parent_id', 'primaryCategory:id,name', 'brand:id,name', 'tags:id,name', 'media:id,product_id,disk,path,alt_text,media_type,sort_order'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->when($request->filled('category'), fn ($q) => $q->where('category', $request->string('category')))
             ->orderBy('id');
@@ -130,7 +164,7 @@ class ProductImportExportController extends Controller
         fputcsv($stream, [
             'id', 'sku', 'name', 'slug', 'status', 'product_type', 'description',
             'short_description', 'regular_price', 'sale_price', 'price', 'cost_price',
-            'category', 'barcode', 'unit', 'stock', 'manage_stock', 'stock_status',
+            'categories', 'brand', 'tags', 'images', 'barcode', 'unit', 'stock', 'manage_stock', 'stock_status',
             'low_stock_amount', 'backorders', 'is_active', 'tax_status', 'tax_class',
             'catalog_visibility', 'featured', 'virtual', 'downloadable', 'weight',
             'length', 'width', 'height', 'meta_title', 'meta_description',
@@ -141,7 +175,12 @@ class ProductImportExportController extends Controller
                     $product->id, $product->sku, $product->name, $product->slug,
                     $product->status, $product->product_type, $product->description,
                     $product->short_description, $product->regular_price, $product->sale_price,
-                    $product->price, $product->cost_price, $product->category, $product->barcode,
+                    $product->price, $product->cost_price,
+                    $product->categories->pluck('name')->implode(', ') ?: ($product->primaryCategory?->name ?? $product->category),
+                    $product->brand?->name,
+                    $product->tags->pluck('name')->implode(', '),
+                    $product->media->map(fn ($media) => $media->url)->implode(', '),
+                    $product->barcode,
                     $product->unit, $product->stock, $product->manage_stock,
                     $product->stock_status, $product->low_stock_amount, $product->backorders,
                     $product->is_active, $product->tax_status, $product->tax_class,
@@ -160,7 +199,7 @@ class ProductImportExportController extends Controller
 
     public function download(Request $request, int $exportJob): \Symfony\Component\HttpFoundation\StreamedResponse
     {
-        $job = ExportJob::query()->whereKey($exportJobId)->where('created_by', $request->user()->id)->firstOrFail();
+        $job = ExportJob::query()->whereKey($exportJob)->where('created_by', $request->user()->id)->firstOrFail();
         if ($job->status !== 'completed' || ! $job->file_path) {
             abort(404, 'Export is not ready.');
         }
@@ -177,7 +216,9 @@ class ProductImportExportController extends Controller
             'name' => trim((string) $data['name']),
             'sku' => trim((string) $data['sku']),
             'slug' => $data['slug'] ?? null,
-            'status' => $data['status'] ?? 'publish',
+            'status' => isset($data['published'])
+                ? ($bool($data['published']) ? 'publish' : 'draft')
+                : ($data['status'] ?? 'publish'),
             'product_type' => $data['product_type'] ?? 'simple',
             'description' => $data['description'] ?? null,
             'short_description' => $data['short_description'] ?? null,
@@ -190,10 +231,10 @@ class ProductImportExportController extends Controller
             'unit' => $data['unit'] ?? 'each',
             'stock' => $price($data['stock'] ?? null) ?? 0,
             'manage_stock' => $bool($data['manage_stock'] ?? null, true),
-            'stock_status' => $data['stock_status'] ?? 'instock',
+            'stock_status' => $data['stock_status'] ?? (! empty($data['in_stock']) && in_array(strtolower(trim((string) $data['in_stock'])), ['0', 'false', 'no'], true) ? 'outofstock' : 'instock'),
             'low_stock_amount' => $price($data['low_stock_amount'] ?? null),
             'backorders' => $bool($data['backorders'] ?? null),
-            'is_active' => $bool($data['is_active'] ?? null, true),
+            'is_active' => $bool($data['is_active'] ?? $data['published'] ?? null, true),
             'tax_status' => $data['tax_status'] ?? 'taxable',
             'tax_class' => $data['tax_class'] ?? null,
             'catalog_visibility' => $data['catalog_visibility'] ?? 'visible',
@@ -207,5 +248,59 @@ class ProductImportExportController extends Controller
             'meta_title' => $data['meta_title'] ?? null,
             'meta_description' => $data['meta_description'] ?? null,
         ];
+    }
+
+    private function syncTaxonomies(Product $product, array $data): void
+    {
+        if (isset($data['brand']) && trim((string) $data['brand']) !== '') {
+            $name = trim((string) $data['brand']);
+            $brand = Brand::firstOrCreate(
+                ['slug' => Str::slug($name)],
+                ['name' => $name, 'is_active' => true],
+            );
+            $product->update(['brand_id' => $brand->id]);
+        }
+
+        $categoryNames = $this->csvTerms($data['categories'] ?? $data['category'] ?? null);
+        if ($categoryNames !== []) {
+            $categoryIds = [];
+            foreach ($categoryNames as $path) {
+                $parentId = null;
+                foreach (array_filter(array_map('trim', explode('>', $path))) as $name) {
+                    $slug = Str::slug($name);
+                    $category = Category::firstOrCreate(
+                        ['slug' => $slug],
+                        ['name' => $name, 'parent_id' => $parentId, 'is_active' => true],
+                    );
+                    $parentId = $category->id;
+                }
+                if ($parentId !== null) {
+                    $categoryIds[] = $parentId;
+                }
+            }
+            $categoryIds = array_values(array_unique($categoryIds));
+            $product->categories()->sync($categoryIds);
+            $product->update(['category_id' => $categoryIds[0] ?? null]);
+        }
+
+        $tagNames = $this->csvTerms($data['tags'] ?? null);
+        if ($tagNames !== []) {
+            $tagIds = collect($tagNames)->map(function (string $name) {
+                return ProductTag::firstOrCreate(
+                    ['slug' => Str::slug($name)],
+                    ['name' => $name],
+                )->id;
+            })->unique()->values()->all();
+            $product->tags()->sync($tagIds);
+        }
+    }
+
+    private function csvTerms(mixed $value): array
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return [];
+        }
+
+        return array_values(array_filter(array_map('trim', explode(',', $value))));
     }
 }

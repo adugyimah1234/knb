@@ -123,7 +123,7 @@ function getActiveBranchKeys(
 // A single navigable link inside the icon-mode flyout, at either nesting level.
 const FlyoutMenuLink = ({ item, isActive }: { item: MenuLeafSubItem; isActive: boolean }) => (
   <DropdownMenuItem
-    className={cn('justify-between gap-2', isActive && 'bg-[#dce9fb] text-[#173c87] font-medium')}
+    className={cn('justify-between gap-2', isActive && 'bg-sidebar-accent text-sidebar-accent-foreground font-medium')}
     render={<Link href={item.href} target={item.target} />}
   >
     <span className='truncate'>{item.label}</span>
@@ -159,9 +159,7 @@ const FlyoutMenuItem = ({
   return (
     <SidebarMenuItem>
       <DropdownMenu>
-        <DropdownMenuTrigger
-          render={<SidebarMenuButton isActive={isChildActive} className='data-active:bg-[#dce9fb]!' />}
-        >
+        <DropdownMenuTrigger render={<SidebarMenuButton isActive={isChildActive} />}>
           {Tag && <Tag />}
           <span className='min-w-0 flex-1 truncate'>{item.label}</span>
           <ChevronRightIcon className='ml-auto' />
@@ -185,7 +183,7 @@ const FlyoutMenuItem = ({
                     className={cn(
                       subItem.childItems.some(leaf =>
                         isLinkActive(leaf.href, leaf.activePath, pathname, searchParams)
-                      ) && 'bg-[#dce9fb] text-[#173c87] font-medium'
+                      ) && 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
                     )}
                   >
                     <span className='truncate'>{subItem.label}</span>
@@ -277,7 +275,6 @@ const SidebarGroupedMenuItems = ({
                       <SidebarMenuButton
                         tooltip={item.label}
                         isActive={isChildActive}
-                        className='data-active:bg-[#dce9fb]!'
                       />
                     }
                   >
@@ -310,7 +307,7 @@ const SidebarGroupedMenuItems = ({
                                 nativeButton={false}
                                 render={
                                   <SidebarMenuSubButton
-                                    className='data-active:bg-[#dce9fb]! justify-between'
+                                    className='justify-between'
                                     isActive={subItem.childItems.some(leaf =>
                                       isLinkActive(leaf.href, leaf.activePath, pathname, searchParams)
                                     )}
@@ -325,7 +322,7 @@ const SidebarGroupedMenuItems = ({
                                   {subItem.childItems.map(leaf => (
                                     <SidebarMenuSubItem key={leaf.label}>
                                       <SidebarMenuSubButton
-                                        className='data-active:bg-[#dce9fb]! justify-between'
+                                        className='justify-between'
                                         render={<Link href={leaf.href} target={leaf.target} />}
                                         isActive={isLinkActive(leaf.href, leaf.activePath, pathname, searchParams)}
                                       >
@@ -363,7 +360,7 @@ const SidebarGroupedMenuItems = ({
                         ) : (
                           <SidebarMenuSubItem key={subItem.label}>
                             <SidebarMenuSubButton
-                              className='data-active:bg-[#dce9fb]! justify-between'
+                              className='justify-between'
                               render={<Link href={subItem.href} target={subItem.target} />}
                               isActive={isLinkActive(subItem.href, subItem.activePath, pathname, searchParams)}
                             >
@@ -405,7 +402,6 @@ const SidebarGroupedMenuItems = ({
                   tooltip={item.label}
                   render={<Link href={item.href} target={item.target} />}
                   isActive={pathname === item.href}
-                  className='data-active:bg-[#dce9fb]!'
                 >
                   {Tag && <Tag />}
                   <span
