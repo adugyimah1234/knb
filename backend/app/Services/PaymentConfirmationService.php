@@ -43,13 +43,16 @@ class PaymentConfirmationService
             throw new RuntimeException('Paystack could not verify the payment reference.');
         }
 
-        if (($data['status'] ?? null) !== 'success') {
-            $transaction->update(['status' => 'failed']);
+        $providerStatus = $data['status'] ?? null;
+        if ($providerStatus !== 'success') {
+            if (in_array($providerStatus, ['failed', 'abandoned'], true)) {
+                $transaction->update(['status' => 'failed']);
+            }
 
             return false;
         }
 
-        $expectedAmount = (int) round(((float) $transaction->amount) * 100);
+        $expectedAmount = $this->amountInSubunit((string) $transaction->amount);
         if ((int) ($data['amount'] ?? -1) !== $expectedAmount || ($data['currency'] ?? null) !== $transaction->currency) {
             $transaction->update([
                 'status' => 'needs_review',
@@ -68,6 +71,15 @@ class PaymentConfirmationService
                 'currency' => $data['currency'],
             ],
         ]);
+    }
+
+    private function amountInSubunit(string $amount): int
+    {
+        if (! preg_match('/^(\d+)(?:\.(\d{1,2}))?$/', $amount, $parts)) {
+            throw new RuntimeException('The payment amount is not a valid GHS amount.');
+        }
+
+        return ((int) $parts[1] * 100) + (int) str_pad($parts[2] ?? '', 2, '0');
     }
 
     public function confirmHubtelReference(string $reference, int $integrationId): bool
@@ -135,6 +147,107 @@ class PaymentConfirmationService
                 'currency' => $data['currencyCode'] ?? null,
             ],
         ]);
+    }
+
+    public function confirmExpressPayToken(string $token, int $integrationId): bool
+    {
+        $transaction = PaymentTransaction::query()
+            ->where('provider_integration_id', $integrationId)
+            ->where('provider', 'expresspay')
+            ->where('provider_transaction_id', $token)
+            ->first();
+
+        if (! $transaction) {
+            return false;
+        }
+
+        if ($transaction->status === 'paid') {
+            return true;
+        }
+
+        $integration = $transaction->providerIntegration;
+        $credentials = $integration?->credentials ?? [];
+        if (empty($credentials['merchant_id']) || empty($credentials['api_key'])) {
+            throw new RuntimeException('ExpressPay merchant credentials are not configured.');
+        }
+
+        $baseUrl = $integration->is_test_mode
+            ? 'https://sandbox.expresspaygh.com/api'
+            : 'https://expresspaygh.com/api';
+        $response = Http::asForm()
+            ->acceptJson()
+            ->timeout(20)
+            ->post($baseUrl.'/query.php', [
+                'merchant-id' => $credentials['merchant_id'],
+                'api-key' => $credentials['api_key'],
+                'token' => $token,
+            ])
+            ->throw()
+            ->json();
+
+        if (! is_array($response)) {
+            throw new RuntimeException('ExpressPay returned an invalid payment status response.');
+        }
+
+        $result = (int) ($response['result'] ?? 0);
+        if ($result === 2) {
+            $this->updateUnlessPaid($transaction, 'failed');
+        }
+        if ($result !== 1) {
+            return false;
+        }
+
+        $sale = $transaction->sale;
+        $expectedAmount = $this->amountInSubunit((string) $transaction->amount);
+        $amount = (string) ($response['amount'] ?? '');
+        $receivedAmount = preg_match('/^\d+(?:\.\d{1,2})?$/', $amount)
+            ? $this->amountInSubunit($amount)
+            : null;
+        if (($response['token'] ?? null) !== $token
+            || (string) ($response['order-id'] ?? '') !== (string) $sale->sale_number
+            || $receivedAmount !== $expectedAmount
+            || ($response['currency'] ?? null) !== $transaction->currency) {
+            $this->updateUnlessPaid($transaction, 'needs_review', [
+                'verification_error' => 'ExpressPay token, order, amount, or currency does not match.',
+                'result' => $response['result'] ?? null,
+                'order_id' => $response['order-id'] ?? null,
+                'amount' => $response['amount'] ?? null,
+                'currency' => $response['currency'] ?? null,
+            ]);
+
+            return false;
+        }
+
+        return $this->markPaid($transaction, [
+            'provider_transaction_id' => $token,
+            'paid_at' => $response['date-processed'] ?? null,
+            'verification' => [
+                'result' => $response['result'],
+                'order_id' => $response['order-id'],
+                'token' => $token,
+                'transaction_id' => $response['transaction-id'] ?? null,
+                'amount' => $response['amount'],
+                'currency' => $response['currency'],
+                'payment_option' => $response['payment_option'] ?? null,
+                'payment_reference' => $response['payment_reference'] ?? null,
+            ],
+        ]);
+    }
+
+    private function updateUnlessPaid(PaymentTransaction $transaction, string $status, ?array $payload = null): void
+    {
+        DB::transaction(function () use ($transaction, $status, $payload): void {
+            $lockedTransaction = PaymentTransaction::query()->lockForUpdate()->findOrFail($transaction->id);
+            if ($lockedTransaction->status === 'paid') {
+                return;
+            }
+
+            $fields = ['status' => $status];
+            if ($payload !== null) {
+                $fields['provider_payload'] = $payload;
+            }
+            $lockedTransaction->update($fields);
+        });
     }
 
     private function markPaid(PaymentTransaction $transaction, array $verified): bool

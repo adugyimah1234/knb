@@ -21,12 +21,16 @@ class PaymentCheckoutService
             ->where('is_enabled', true);
 
         $integration = $integrationId
-            ? $integrationQuery->whereKey($integrationId)->first()
+            ? $integrationQuery->whereKey($integrationId)->where('is_default', true)->first()
             : $integrationQuery->where('is_default', true)->first();
 
         if (! $integration) {
             throw ValidationException::withMessages([
-                'provider_integration_id' => ['No enabled payment provider is configured as the default.'],
+                'provider_integration_id' => [
+                    $integrationId
+                        ? 'The selected payment provider is no longer the default. Refresh checkout and try again.'
+                        : 'No enabled payment provider is configured as the default.',
+                ],
             ]);
         }
 
@@ -36,7 +40,7 @@ class PaymentCheckoutService
             ]);
         }
 
-        if (! in_array($integration->driver, ['paystack', 'hubtel_checkout'], true)) {
+        if (! in_array($integration->driver, ['paystack', 'hubtel_checkout', 'expresspay'], true)) {
             throw ValidationException::withMessages([
                 'provider_integration_id' => ['The selected integration cannot process payments.'],
             ]);
@@ -87,9 +91,11 @@ class PaymentCheckoutService
         }
 
         try {
-            $checkout = $integration->driver === 'paystack'
-                ? $this->startPaystack($integration, $transaction, $sale, $email)
-                : $this->startHubtel($integration, $transaction, $sale);
+            $checkout = match ($integration->driver) {
+                'paystack' => $this->startPaystack($integration, $transaction, $sale, $email),
+                'hubtel_checkout' => $this->startHubtel($integration, $transaction, $sale),
+                'expresspay' => $this->startExpressPay($integration, $transaction, $sale, $email),
+            };
         } catch (Throwable $exception) {
             $transaction->update([
                 'status' => 'failed',
@@ -120,8 +126,15 @@ class PaymentCheckoutService
             throw new RuntimeException('Paystack secret key is not configured.');
         }
 
-        $amountSubunit = (int) round(((float) $transaction->amount) * 100);
         $configuration = $integration->configuration ?? [];
+        $currency = $configuration['currency'] ?? 'GHS';
+        if ($transaction->currency !== $currency) {
+            throw ValidationException::withMessages([
+                'currency' => ['The order currency does not match the configured Paystack currency.'],
+            ]);
+        }
+
+        $amountSubunit = $this->amountInSubunit((string) $transaction->amount);
         $payload = [
             'email' => $email,
             'amount' => (string) $amountSubunit,
@@ -133,6 +146,10 @@ class PaymentCheckoutService
                 'payment_transaction' => $transaction->transaction_number,
             ],
         ];
+        $channels = $configuration['channels'] ?? ['card', 'mobile_money', 'bank_transfer'];
+        if (is_array($channels) && $channels !== []) {
+            $payload['channels'] = array_values($channels);
+        }
         if (! empty($configuration['callback_url'])) {
             $payload['callback_url'] = $configuration['callback_url'];
         }
@@ -156,6 +173,15 @@ class PaymentCheckoutService
                 'access_code' => $response['data']['access_code'] ?? null,
             ],
         ];
+    }
+
+    private function amountInSubunit(string $amount): int
+    {
+        if (! preg_match('/^(\d+)(?:\.(\d{1,2}))?$/', $amount, $parts)) {
+            throw new RuntimeException('The payment amount must be a non-negative GHS amount with at most two decimal places.');
+        }
+
+        return ((int) $parts[1] * 100) + (int) str_pad($parts[2] ?? '', 2, '0');
     }
 
     private function startHubtel(
@@ -200,6 +226,79 @@ class PaymentCheckoutService
             'provider_transaction_id' => $response['data']['checkoutId'] ?? null,
             'provider_payload' => [
                 'checkout_direct_url' => $response['data']['checkoutDirectUrl'] ?? null,
+            ],
+        ];
+    }
+
+    private function startExpressPay(
+        ProviderIntegration $integration,
+        PaymentTransaction $transaction,
+        Sale $sale,
+        ?string $email,
+    ): array {
+        $credentials = $integration->credentials ?? [];
+        $configuration = $integration->configuration ?? [];
+        if (empty($credentials['merchant_id'])
+            || empty($credentials['api_key'])
+            || empty($configuration['account_number'])
+            || empty($configuration['return_url'])) {
+            throw new RuntimeException('ExpressPay merchant credentials and account number are not configured.');
+        }
+
+        if ($transaction->currency !== 'GHS') {
+            throw ValidationException::withMessages([
+                'currency' => ['ExpressPay checkout currently supports GHS orders only.'],
+            ]);
+        }
+
+        $baseUrl = $integration->is_test_mode
+            ? 'https://sandbox.expresspaygh.com/api'
+            : 'https://expresspaygh.com/api';
+        $names = preg_split('/\s+/', trim((string) $sale->customer_name), 2) ?: [];
+        $payload = [
+            'merchant-id' => $credentials['merchant_id'],
+            'api-key' => $credentials['api_key'],
+            'currency' => $transaction->currency,
+            'amount' => number_format((float) $transaction->amount, 2, '.', ''),
+            'order-id' => $sale->sale_number,
+            'order-desc' => 'Retail order '.$sale->sale_number,
+            'accountnumber' => $configuration['account_number'],
+            'redirect-url' => $configuration['return_url'],
+        ];
+        if (! empty($names[0])) {
+            $payload['firstname'] = $names[0];
+        }
+        if (! empty($names[1])) {
+            $payload['lastname'] = $names[1];
+        }
+        if (! empty($sale->customer_phone)) {
+            $payload['phonenumber'] = $sale->customer_phone;
+        }
+        if ($email) {
+            $payload['email'] = $email;
+        }
+
+        $response = Http::asForm()
+            ->acceptJson()
+            ->timeout(20)
+            ->post($baseUrl.'/submit.php', $payload)
+            ->throw()
+            ->json();
+
+        if (! is_array($response)) {
+            throw new RuntimeException('ExpressPay returned an invalid invoice response.');
+        }
+
+        $token = $response['token'] ?? null;
+        if ((int) ($response['status'] ?? 0) !== 1 || ! is_string($token) || $token === '') {
+            throw new RuntimeException('ExpressPay did not return a valid checkout token.');
+        }
+
+        return [
+            'checkout_url' => $baseUrl.'/checkout.php?token='.rawurlencode($token),
+            'provider_transaction_id' => $token,
+            'provider_payload' => [
+                'order_id' => $response['order-id'] ?? $sale->sale_number,
             ],
         ];
     }

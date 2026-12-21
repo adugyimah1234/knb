@@ -60,9 +60,12 @@ Route::prefix('webhooks/payments')->middleware('throttle:120,1')->group(function
 });
 
 Route::middleware(['marketplace.key', 'throttle:60,1'])->prefix('marketplace')->group(function () {
+    Route::get('/payment-provider', [MarketplaceController::class, 'paymentProvider']);
     Route::get('/products', [MarketplaceController::class, 'products']);
+    Route::get('/products/{identifier}', [MarketplaceController::class, 'product']);
     Route::post('/orders', [MarketplaceController::class, 'createOrder']);
     Route::post('/orders/{trackingToken}/payment', [MarketplaceController::class, 'initializePayment']);
+    Route::post('/orders/{trackingToken}/payment/verify', [MarketplaceController::class, 'verifyPayment']);
     Route::get('/orders/{trackingToken}', [MarketplaceController::class, 'trackOrder']);
 });
 
@@ -346,6 +349,7 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
         Route::get('/integrations', [ProviderIntegrationController::class, 'index'])->middleware('permission:integrations.providers.view');
         Route::post('/integrations', [ProviderIntegrationController::class, 'store'])->middleware('permission:integrations.providers.create');
         Route::patch('/integrations/{integration}', [ProviderIntegrationController::class, 'update'])->middleware('permission:integrations.providers.update');
+        Route::post('/integrations/{integration}/test-paystack', [ProviderIntegrationController::class, 'testPaystack'])->middleware('permission:integrations.providers.update');
         Route::post('/integrations/{integration}/send-test-sms', [ProviderIntegrationController::class, 'sendTestSms'])->middleware('permission:integrations.providers.update');
         Route::post('/integrations/{integration}/send-test-email', [ProviderIntegrationController::class, 'sendTestEmail'])->middleware('permission:integrations.providers.update');
         Route::get('/notification-templates', [AdminNotificationController::class, 'templates'])->middleware('permission:integrations.notifications.view');

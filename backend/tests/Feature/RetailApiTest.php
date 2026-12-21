@@ -32,6 +32,7 @@ use App\Services\SmtpEmailService;
 use Database\Seeders\GhanaStandardTaxRatesSeeder;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Hash;
@@ -1759,7 +1760,12 @@ class RetailApiTest extends TestCase
                     'secret_key' => 'sk_test_sensitive-value',
                     'public_key' => 'pk_test_public-value',
                 ],
-                'configuration' => ['currency' => 'GHS'],
+                'configuration' => [
+                    'currency' => 'GHS',
+                    'callback_url' => 'https://shop.example.test/checkout/complete',
+                    'channels' => ['card', 'mobile_money'],
+                    'fee_disclosure' => 'Merchant processing fees are covered by the store.',
+                ],
                 'is_test_mode' => true,
                 'is_enabled' => true,
                 'is_default' => true,
@@ -1776,6 +1782,179 @@ class RetailApiTest extends TestCase
             ->assertOk()
             ->assertJsonMissing(['secret_key' => 'sk_test_sensitive-value'])
             ->assertJsonPath('data.0.webhook_url', rtrim(config('app.url'), '/').'/api/webhooks/payments/paystack/paystack-main');
+    }
+
+    public function test_admin_can_configure_expresspay_and_publish_only_the_default_payment_details(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $integration = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/admin/integrations', [
+                'code' => 'expresspay-main',
+                'name' => 'ExpressPay',
+                'driver' => 'expresspay',
+                'credentials' => [
+                    'merchant_id' => 'merchant-test-id',
+                    'api_key' => 'private-expresspay-key',
+                ],
+                'configuration' => [
+                    'account_number' => '1234567890',
+                    'return_url' => 'https://shop.example.test/checkout/complete',
+                    'fee_disclosure' => 'ExpressPay fees are covered by the store.',
+                ],
+                'is_test_mode' => true,
+                'is_enabled' => true,
+                'is_default' => true,
+            ])->assertCreated()
+            ->assertJsonPath('data.driver', 'expresspay')
+            ->assertJsonPath('data.credentials_configured', true)
+            ->assertJsonMissing(['api_key' => 'private-expresspay-key'])
+            ->json('data');
+
+        $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
+            ->getJson('/api/marketplace/payment-provider')
+            ->assertOk()
+            ->assertJsonPath('data.id', $integration['id'])
+            ->assertJsonPath('data.name', 'ExpressPay')
+            ->assertJsonPath('data.driver', 'expresspay')
+            ->assertJsonPath('data.fee_disclosure', 'ExpressPay fees are covered by the store.')
+            ->assertJsonMissing(['api_key' => 'private-expresspay-key'])
+            ->assertJsonMissing(['merchant_id' => 'merchant-test-id']);
+    }
+
+    public function test_payment_provider_cannot_be_enabled_without_fee_disclosure(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/admin/integrations', [
+                'code' => 'paystack-no-fee',
+                'name' => 'Paystack',
+                'driver' => 'paystack',
+                'credentials' => ['secret_key' => 'sk_test_sensitive-value'],
+                'configuration' => ['currency' => 'GHS'],
+                'is_test_mode' => true,
+                'is_enabled' => true,
+                'is_default' => true,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('configuration.fee_disclosure');
+
+        $this->assertDatabaseMissing('provider_integrations', ['code' => 'paystack-no-fee']);
+    }
+
+    public function test_expresspay_checkout_submits_invoice_and_returns_hosted_checkout_url(): void
+    {
+        Http::fake([
+            'https://sandbox.expresspaygh.com/api/submit.php' => Http::response([
+                'status' => 1,
+                'token' => 'express-token-123',
+                'order-id' => 'SL-EXP-001',
+            ]),
+        ]);
+        $integration = ProviderIntegration::create([
+            'code' => 'expresspay-checkout',
+            'name' => 'ExpressPay',
+            'category' => 'payment',
+            'driver' => 'expresspay',
+            'credentials' => ['merchant_id' => 'merchant-id', 'api_key' => 'merchant-key'],
+            'configuration' => [
+                'account_number' => '1234567890',
+                'return_url' => 'https://shop.example.test/checkout/complete',
+                'fee_disclosure' => 'Fees are covered by the store.',
+            ],
+            'is_test_mode' => true,
+            'is_enabled' => true,
+            'is_default' => true,
+        ]);
+        $sale = Sale::create([
+            'sale_number' => 'SL-EXP-001',
+            'customer_name' => 'Ama Mensah',
+            'customer_phone' => '0240000000',
+            'customer_email' => 'ama@example.test',
+            'subtotal' => '10.00',
+            'tax_total' => '1.00',
+            'total' => '11.00',
+            'currency' => 'GHS',
+            'payment_method' => 'online',
+            'status' => 'pending',
+            'source' => 'marketplace',
+            'tracking_token' => 'expresspay-checkout-tracking-token',
+        ]);
+        $disabledDefault = ProviderIntegration::create([
+            'code' => 'expresspay-other-provider',
+            'name' => 'Another enabled provider',
+            'category' => 'payment',
+            'driver' => 'paystack',
+            'credentials' => ['secret_key' => 'sk_test_not-selected'],
+            'is_test_mode' => true,
+            'is_enabled' => true,
+            'is_default' => false,
+        ]);
+
+        $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
+            ->postJson('/api/marketplace/orders/'.$sale->tracking_token.'/payment', [
+                'provider_integration_id' => $disabledDefault->id,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('provider_integration_id');
+
+        $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
+            ->postJson('/api/marketplace/orders/'.$sale->tracking_token.'/payment', [
+                'email' => 'ama@example.test',
+                'provider_integration_id' => $integration->id,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.checkout_url', 'https://sandbox.expresspaygh.com/api/checkout.php?token=express-token-123');
+
+        Http::assertSent(fn (HttpRequest $request) => $request->url() === 'https://sandbox.expresspaygh.com/api/submit.php'
+            && $request['merchant-id'] === 'merchant-id'
+            && $request['api-key'] === 'merchant-key'
+            && $request['currency'] === 'GHS'
+            && $request['amount'] === '11.00'
+            && $request['order-id'] === 'SL-EXP-001'
+            && $request['accountnumber'] === '1234567890'
+            && $request['redirect-url'] === 'https://shop.example.test/checkout/complete'
+            && $request['firstname'] === 'Ama'
+            && $request['lastname'] === 'Mensah');
+        $this->assertDatabaseHas('payment_transactions', [
+            'sale_id' => $sale->id,
+            'provider_integration_id' => $integration->id,
+            'provider' => 'expresspay',
+            'provider_transaction_id' => 'express-token-123',
+            'status' => 'pending',
+        ]);
+    }
+
+    public function test_admin_can_test_paystack_credentials_without_exposing_them(): void
+    {
+        Http::fake([
+            'https://api.paystack.co/integration/payment_session_timeout' => Http::response([
+                'status' => true,
+                'data' => ['payment_session_timeout' => 30],
+            ]),
+        ]);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $integration = ProviderIntegration::create([
+            'code' => 'paystack-test',
+            'name' => 'Paystack',
+            'category' => 'payment',
+            'driver' => 'paystack',
+            'credentials' => ['secret_key' => 'sk_test_sensitive-value'],
+            'is_test_mode' => true,
+            'is_enabled' => false,
+        ]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/admin/integrations/{$integration->id}/test-paystack")
+            ->assertOk()
+            ->assertJsonPath('data.connection_status', 'connected')
+            ->assertJsonMissing(['secret_key' => 'sk_test_sensitive-value']);
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://api.paystack.co/integration/payment_session_timeout'
+            && $request->hasHeader('Authorization', 'Bearer sk_test_sensitive-value'));
+        $this->assertSame('connected', $integration->refresh()->connection_status);
+        $this->assertNotNull($integration->last_tested_at);
     }
 
     public function test_admin_can_send_a_hubtel_test_sms_without_exposing_provider_secrets(): void
@@ -1840,30 +2019,33 @@ class RetailApiTest extends TestCase
             'is_enabled' => true,
             'is_default' => true,
         ]);
-        NotificationTemplate::create([
-            'code' => 'marketplace_order_created',
-            'name' => 'Website order received',
-            'channel' => 'sms',
-            'body' => 'Hi {customer_name}, order {sale_number} is received.',
-            'variables' => ['customer_name', 'sale_number'],
-            'is_active' => true,
-        ]);
-        NotificationTemplate::create([
-            'code' => 'delivery_packed',
-            'name' => 'Order packed',
-            'channel' => 'sms',
-            'body' => 'Order {sale_number} is packed.',
-            'variables' => ['sale_number'],
-            'is_active' => true,
-        ]);
-        NotificationTemplate::create([
-            'code' => 'payment_confirmed',
-            'name' => 'Payment confirmed',
-            'channel' => 'sms',
-            'body' => 'Payment for {sale_number} is confirmed.',
-            'variables' => ['sale_number'],
-            'is_active' => true,
-        ]);
+        NotificationTemplate::updateOrCreate(
+            ['code' => 'marketplace_order_created', 'channel' => 'sms'],
+            [
+                'name' => 'Website order received',
+                'body' => 'Hi {customer_name}, order {sale_number} is received.',
+                'variables' => ['customer_name', 'sale_number'],
+                'is_active' => true,
+            ],
+        );
+        NotificationTemplate::updateOrCreate(
+            ['code' => 'delivery_packed', 'channel' => 'sms'],
+            [
+                'name' => 'Order packed',
+                'body' => 'Order {sale_number} is packed.',
+                'variables' => ['sale_number'],
+                'is_active' => true,
+            ],
+        );
+        NotificationTemplate::updateOrCreate(
+            ['code' => 'payment_confirmed', 'channel' => 'sms'],
+            [
+                'name' => 'Payment confirmed',
+                'body' => 'Payment for {sale_number} is confirmed.',
+                'variables' => ['sale_number'],
+                'is_active' => true,
+            ],
+        );
         $product = $this->product();
 
         $order = $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
@@ -2027,15 +2209,16 @@ class RetailApiTest extends TestCase
             'is_enabled' => true,
             'is_default' => true,
         ]);
-        NotificationTemplate::create([
-            'code' => 'marketplace_order_created',
-            'name' => 'Website order email',
-            'channel' => 'email',
-            'subject' => 'Order {sale_number} received, {customer_name}',
-            'body' => 'Your total is {currency} {total}.',
-            'variables' => ['sale_number', 'customer_name', 'currency', 'total'],
-            'is_active' => true,
-        ]);
+        NotificationTemplate::updateOrCreate(
+            ['code' => 'marketplace_order_created', 'channel' => 'email'],
+            [
+                'name' => 'Website order email',
+                'subject' => 'Order {sale_number} received, {customer_name}',
+                'body' => 'Your total is {currency} {total}.',
+                'variables' => ['sale_number', 'customer_name', 'currency', 'total'],
+                'is_active' => true,
+            ],
+        );
         $sale = Sale::create([
             'sale_number' => 'SL-EMAIL-TEST',
             'customer_name' => 'Email shopper',
@@ -2104,15 +2287,16 @@ class RetailApiTest extends TestCase
             'is_enabled' => true,
             'is_default' => true,
         ]);
-        NotificationTemplate::create([
-            'code' => 'marketplace_order_created',
-            'name' => 'Website order email',
-            'channel' => 'email',
-            'subject' => 'Order {sale_number} received',
-            'body' => 'Welcome back, {customer_name}.',
-            'variables' => ['sale_number', 'customer_name'],
-            'is_active' => true,
-        ]);
+        NotificationTemplate::updateOrCreate(
+            ['code' => 'marketplace_order_created', 'channel' => 'email'],
+            [
+                'name' => 'Website order email',
+                'subject' => 'Order {sale_number} received',
+                'body' => 'Welcome back, {customer_name}.',
+                'variables' => ['sale_number', 'customer_name'],
+                'is_active' => true,
+            ],
+        );
 
         Mail::fake();
         $admin = User::factory()->create(['role' => 'admin']);
@@ -2126,44 +2310,79 @@ class RetailApiTest extends TestCase
             && $mail->subjectLine === 'Order SL-EMAIL-RETRY received');
     }
 
-    public function test_admin_can_manage_sms_templates_and_reject_unknown_template_variables(): void
+    public function test_default_customer_templates_cover_every_event_and_preserve_admin_edits(): void
+    {
+        $codes = [
+            'marketplace_order_created',
+            'payment_confirmed',
+            'delivery_packed',
+            'delivery_out_for_delivery',
+            'delivery_delivered',
+        ];
+
+        $this->assertDatabaseCount('notification_templates', 10);
+        foreach ($codes as $code) {
+            foreach (['sms', 'email'] as $channel) {
+                $template = NotificationTemplate::query()
+                    ->where('code', $code)
+                    ->where('channel', $channel)
+                    ->firstOrFail();
+
+                $this->assertNotEmpty($template->body);
+                $this->assertTrue($template->is_active);
+                if ($channel === 'email') {
+                    $this->assertNotEmpty($template->subject);
+                }
+            }
+        }
+
+        $template = NotificationTemplate::query()
+            ->where('code', 'marketplace_order_created')
+            ->where('channel', 'sms')
+            ->firstOrFail();
+        $template->update(['body' => 'Customized by the store administrator.']);
+
+        $migration = require database_path('migrations/2026_12_21_000001_seed_customer_notification_templates.php');
+        $migration->up();
+
+        $this->assertSame('Customized by the store administrator.', $template->refresh()->body);
+    }
+
+    public function test_admin_can_edit_notification_templates_and_reject_unknown_variables(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
+        $template = NotificationTemplate::query()
+            ->where('code', 'marketplace_order_created')
+            ->where('channel', 'sms')
+            ->firstOrFail();
         $this->actingAs($admin, 'sanctum')
-            ->postJson('/api/admin/notification-templates', [
-                'code' => 'marketplace_order_created',
-                'name' => 'Order received',
-                'channel' => 'sms',
+            ->patchJson("/api/admin/notification-templates/{$template['id']}", [
                 'body' => 'Order {unknown_value} received.',
             ])->assertUnprocessable()->assertJsonValidationErrors('body');
 
-        $template = $this->postJson('/api/admin/notification-templates', [
-            'code' => 'marketplace_order_created',
-            'name' => 'Order received',
-            'channel' => 'sms',
-            'body' => 'Order {sale_number} received for {currency} {total}.',
-        ])->assertCreated()
-            ->assertJsonPath('data.variables.0', 'sale_number')
-            ->json('data');
-
         $this->patchJson("/api/admin/notification-templates/{$template['id']}", [
+            'body' => 'Order {sale_number} received for {currency} {total}.',
             'is_active' => false,
-        ])->assertOk()->assertJsonPath('data.is_active', false);
+        ])->assertOk()
+            ->assertJsonPath('data.is_active', false)
+            ->assertJsonPath('data.variables.0', 'sale_number');
 
-        $this->postJson('/api/admin/notification-templates', [
-            'code' => 'marketplace_order_created',
-            'name' => 'Order received email',
-            'channel' => 'email',
-            'subject' => 'Order {sale_number} received',
+        $emailTemplate = NotificationTemplate::query()
+            ->where('code', 'marketplace_order_created')
+            ->where('channel', 'email')
+            ->firstOrFail();
+        $this->patchJson("/api/admin/notification-templates/{$emailTemplate->id}", [
+            'subject' => 'Order {sale_number} is confirmed',
             'body' => 'Thank you, {customer_name}.',
-        ])->assertCreated();
+        ])->assertOk()
+            ->assertJsonPath('data.subject', 'Order {sale_number} is confirmed');
 
         $this->getJson('/api/admin/notification-templates')
             ->assertOk()
-            ->assertJsonCount(2, 'data');
+            ->assertJsonCount(10, 'data');
     }
 
-    public function test_failed_order_sms_can_be_retried_after_template_and_provider_configuration(): void
+    public function test_failed_order_sms_can_be_retried_after_provider_configuration(): void
     {
         $product = $this->product();
         $order = $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
@@ -2179,7 +2398,7 @@ class RetailApiTest extends TestCase
             ->firstOrFail();
 
         $this->assertSame('failed', $notification->status);
-        $this->assertSame('An active template is not configured for this event and channel.', $notification->error);
+        $this->assertSame('No enabled Hubtel SMS integration is configured.', $notification->error);
 
         ProviderIntegration::create([
             'code' => 'hubtel-retry',
@@ -2192,14 +2411,15 @@ class RetailApiTest extends TestCase
             'is_enabled' => true,
             'is_default' => true,
         ]);
-        NotificationTemplate::create([
-            'code' => 'marketplace_order_created',
-            'name' => 'Website order received',
-            'channel' => 'sms',
-            'body' => 'Order {sale_number} received.',
-            'variables' => ['sale_number'],
-            'is_active' => true,
-        ]);
+        NotificationTemplate::updateOrCreate(
+            ['code' => 'marketplace_order_created', 'channel' => 'sms'],
+            [
+                'name' => 'Website order received',
+                'body' => 'Order {sale_number} received.',
+                'variables' => ['sale_number'],
+                'is_active' => true,
+            ],
+        );
         Http::fake([
             'https://developers.hubtel.com/sandbox/v1/sms/v1/messages/send' => Http::response([
                 'messageId' => 'retry-message-123',
@@ -2282,7 +2502,11 @@ class RetailApiTest extends TestCase
             'category' => 'payment',
             'driver' => 'paystack',
             'credentials' => ['secret_key' => 'sk_test_private'],
-            'configuration' => ['currency' => 'GHS'],
+            'configuration' => [
+                'currency' => 'GHS',
+                'callback_url' => 'https://shop.example.test/checkout/complete',
+                'channels' => ['card', 'mobile_money'],
+            ],
             'is_test_mode' => true,
             'is_enabled' => true,
             'is_default' => true,
@@ -2306,7 +2530,9 @@ class RetailApiTest extends TestCase
             && $request->hasHeader('Authorization', 'Bearer sk_test_private')
             && $request['amount'] === '1000'
             && $request['currency'] === 'GHS'
-            && $request['email'] === 'shopper@example.com');
+            && $request['email'] === 'shopper@example.com'
+            && $request['callback_url'] === 'https://shop.example.test/checkout/complete'
+            && $request['channels'] === ['card', 'mobile_money']);
 
         $sale = Sale::where('tracking_token', $order['tracking_token'])->firstOrFail();
         $this->assertDatabaseHas('payment_transactions', [
@@ -2314,6 +2540,74 @@ class RetailApiTest extends TestCase
             'provider_integration_id' => $integration->id,
             'status' => 'pending',
         ]);
+    }
+
+    public function test_storefront_payment_return_verifies_the_reference_for_its_order(): void
+    {
+        Http::fake([
+            'https://api.paystack.co/transaction/initialize' => function (HttpRequest $request) {
+                return Http::response([
+                    'status' => true,
+                    'data' => [
+                        'authorization_url' => 'https://checkout.paystack.com/example',
+                        'reference' => $request['reference'],
+                    ],
+                ]);
+            },
+            'https://api.paystack.co/transaction/verify/*' => function (HttpRequest $request) {
+                $reference = basename((string) parse_url($request->url(), PHP_URL_PATH));
+
+                return Http::response([
+                    'status' => true,
+                    'data' => [
+                        'id' => 123456,
+                        'reference' => $reference,
+                        'status' => 'success',
+                        'amount' => 1000,
+                        'currency' => 'GHS',
+                        'paid_at' => now()->toIso8601String(),
+                    ],
+                ]);
+            },
+        ]);
+        $this->product(stock: 5, price: '10.00');
+        ProviderIntegration::create([
+            'code' => 'paystack-return',
+            'name' => 'Paystack',
+            'category' => 'payment',
+            'driver' => 'paystack',
+            'credentials' => ['secret_key' => 'sk_test_private'],
+            'configuration' => ['currency' => 'GHS'],
+            'is_test_mode' => true,
+            'is_enabled' => true,
+            'is_default' => true,
+        ]);
+
+        $order = $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
+            ->postJson('/api/marketplace/orders', [
+                'customer_name' => 'Online shopper',
+                'customer_phone' => '+233240000000',
+                'customer_email' => 'shopper@example.com',
+                'items' => [['product_id' => Product::firstOrFail()->id, 'quantity' => 1]],
+            ])->assertCreated()->json('data');
+        $payment = $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
+            ->postJson("/api/marketplace/orders/{$order['tracking_token']}/payment", [])
+            ->assertCreated()->json('data');
+        $reference = $payment['reference'];
+
+        $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
+            ->postJson("/api/marketplace/orders/{$order['tracking_token']}/payment/verify", [
+                'reference' => 'NOT-THIS-ORDER',
+            ])->assertNotFound();
+
+        $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
+            ->postJson("/api/marketplace/orders/{$order['tracking_token']}/payment/verify", [
+                'reference' => $reference,
+            ])->assertOk()
+            ->assertJsonPath('data.payment_status', 'paid')
+            ->assertJsonPath('data.status', 'paid');
+
+        $this->assertSame('paid', Sale::where('tracking_token', $order['tracking_token'])->value('status'));
     }
 
     public function test_paystack_webhook_verifies_provider_status_before_marking_sale_paid(): void
@@ -2525,6 +2819,136 @@ class RetailApiTest extends TestCase
         ]);
     }
 
+    public function test_expresspay_return_queries_token_and_settles_only_the_matching_order(): void
+    {
+        Http::fake([
+            'https://sandbox.expresspaygh.com/api/query.php' => Http::response([
+                'result' => 1,
+                'result-text' => 'Success',
+                'order-id' => 'SL-EXP-PAID',
+                'token' => 'express-paid-token',
+                'currency' => 'GHS',
+                'amount' => '11.00',
+                'transaction-id' => 'express-transaction-123',
+                'date-processed' => '2026-12-20 12:00:00',
+                'payment_option' => 'VISA',
+                'payment_reference' => 'auth-123',
+            ]),
+        ]);
+        $integration = ProviderIntegration::create([
+            'code' => 'expresspay-verify',
+            'name' => 'ExpressPay',
+            'category' => 'payment',
+            'driver' => 'expresspay',
+            'credentials' => ['merchant_id' => 'merchant-id', 'api_key' => 'merchant-key'],
+            'configuration' => [
+                'account_number' => '1234567890',
+                'return_url' => 'https://shop.example.test/checkout/complete',
+                'fee_disclosure' => 'Fees are covered by the store.',
+            ],
+            'is_test_mode' => true,
+            'is_enabled' => true,
+        ]);
+        $sale = Sale::create([
+            'sale_number' => 'SL-EXP-PAID',
+            'subtotal' => '10.00',
+            'tax_total' => '1.00',
+            'total' => '11.00',
+            'currency' => 'GHS',
+            'payment_method' => 'online',
+            'status' => 'pending',
+            'source' => 'marketplace',
+            'tracking_token' => 'expresspay-paid-tracking-token',
+        ]);
+        PaymentTransaction::create([
+            'transaction_number' => 'PT-EXP-PAID',
+            'sale_id' => $sale->id,
+            'provider_integration_id' => $integration->id,
+            'provider' => 'expresspay',
+            'provider_reference' => 'RPEXTERNALREFERENCE12345',
+            'provider_transaction_id' => 'express-paid-token',
+            'type' => 'charge',
+            'amount' => '11.00',
+            'currency' => 'GHS',
+            'status' => 'pending',
+        ]);
+
+        $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
+            ->postJson('/api/marketplace/orders/'.$sale->tracking_token.'/payment/verify', [
+                'reference' => 'express-paid-token',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'paid')
+            ->assertJsonPath('data.payment_status', 'paid');
+
+        Http::assertSent(fn (HttpRequest $request) => $request->url() === 'https://sandbox.expresspaygh.com/api/query.php'
+            && $request['merchant-id'] === 'merchant-id'
+            && $request['api-key'] === 'merchant-key'
+            && $request['token'] === 'express-paid-token');
+        $this->assertDatabaseHas('payment_transactions', [
+            'provider_transaction_id' => 'express-paid-token',
+            'status' => 'paid',
+        ]);
+        $this->assertDatabaseCount('sale_payments', 1);
+    }
+
+    public function test_expresspay_success_with_mismatched_amount_is_sent_for_review(): void
+    {
+        Http::fake([
+            'https://sandbox.expresspaygh.com/api/query.php' => Http::response([
+                'result' => 1,
+                'result-text' => 'Success',
+                'order-id' => 'SL-EXP-MISMATCH',
+                'token' => 'express-mismatch-token',
+                'currency' => 'GHS',
+                'amount' => '99.00',
+            ]),
+        ]);
+        $integration = ProviderIntegration::create([
+            'code' => 'expresspay-mismatch',
+            'name' => 'ExpressPay',
+            'category' => 'payment',
+            'driver' => 'expresspay',
+            'credentials' => ['merchant_id' => 'merchant-id', 'api_key' => 'merchant-key'],
+            'is_test_mode' => true,
+            'is_enabled' => true,
+        ]);
+        $sale = Sale::create([
+            'sale_number' => 'SL-EXP-MISMATCH',
+            'subtotal' => '10.00',
+            'tax_total' => '1.00',
+            'total' => '11.00',
+            'currency' => 'GHS',
+            'payment_method' => 'online',
+            'status' => 'pending',
+            'source' => 'marketplace',
+            'tracking_token' => 'expresspay-mismatch-tracking-token',
+        ]);
+        PaymentTransaction::create([
+            'transaction_number' => 'PT-EXP-MISMATCH',
+            'sale_id' => $sale->id,
+            'provider_integration_id' => $integration->id,
+            'provider' => 'expresspay',
+            'provider_reference' => 'RPEXPMISMATCHREFERENCE',
+            'provider_transaction_id' => 'express-mismatch-token',
+            'type' => 'charge',
+            'amount' => '11.00',
+            'currency' => 'GHS',
+            'status' => 'pending',
+        ]);
+
+        $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
+            ->postJson('/api/marketplace/orders/'.$sale->tracking_token.'/payment/verify', [
+                'reference' => 'express-mismatch-token',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'pending')
+            ->assertJsonPath('data.payment_status', 'needs_review');
+
+        $this->assertSame('pending', $sale->refresh()->status);
+        $this->assertDatabaseCount('sale_payments', 0);
+    }
+
     public function test_inactive_staff_tokens_are_revoked_and_managers_cannot_create_administrators(): void
     {
         $manager = User::factory()->create(['role' => 'manager']);
@@ -2724,7 +3148,22 @@ class RetailApiTest extends TestCase
         $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
             ->getJson('/api/marketplace/products')
             ->assertOk()
+            ->assertJsonPath('data.data.0.id', $product->id)
+            ->assertJsonPath('data.data.0.slug', $product->slug ?: 'product-'.$product->id)
+            ->assertJsonPath('data.data.0.available_stock', '4.000')
             ->assertJsonMissingPath('data.data.0.cost_price');
+
+        $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
+            ->getJson('/api/marketplace/products/'.$product->id)
+            ->assertOk()
+            ->assertJsonPath('data.id', $product->id)
+            ->assertJsonPath('data.slug', 'product-'.$product->id)
+            ->assertJsonStructure(['data' => ['images', 'variants', 'tax_rates']]);
+
+        $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
+            ->getJson('/api/marketplace/products/product-'.$product->id)
+            ->assertOk()
+            ->assertJsonPath('data.id', $product->id);
 
         $order = $this->withHeader('X-Marketplace-Key', 'marketplace-test-key')
             ->postJson('/api/marketplace/orders', [
@@ -2740,6 +3179,37 @@ class RetailApiTest extends TestCase
             ->assertJsonPath('data.delivery_status', 'pending');
 
         $this->assertSame('3.000', $product->refresh()->stock);
+    }
+
+    public function test_public_store_cart_uses_a_token_and_supports_item_updates(): void
+    {
+        $product = $this->product(stock: 5, price: '8.50');
+        $cartResponse = $this->getJson('/api/store/v1/cart')->assertOk();
+        $cartToken = $cartResponse->headers->get('X-Cart-Token');
+        $this->assertNotEmpty($cartToken);
+
+        $addedCart = $this->withHeader('X-Cart-Token', $cartToken)
+            ->postJson('/api/store/v1/cart/items', [
+                'product_id' => $product->id,
+                'quantity' => 2,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.items.0.product_id', $product->id)
+            ->assertJsonPath('data.items.0.quantity', '2.000')
+            ->assertJsonPath('data.totals.subtotal', '17.00');
+
+        $itemId = (int) $addedCart->json('data.items.0.key');
+
+        $this->withHeader('X-Cart-Token', $cartToken)
+            ->putJson("/api/store/v1/cart/items/{$itemId}", ['quantity' => 3])
+            ->assertOk()
+            ->assertJsonPath('data.items.0.quantity', '3.000')
+            ->assertJsonPath('data.totals.subtotal', '25.50');
+
+        $this->withHeader('X-Cart-Token', $cartToken)
+            ->deleteJson("/api/store/v1/cart/items/{$itemId}")
+            ->assertOk()
+            ->assertJsonCount(0, 'data.items');
     }
 
     public function test_cancelling_a_pending_marketplace_order_restores_stock_only_once(): void

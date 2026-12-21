@@ -7,6 +7,8 @@ import AccessSettingsTab from '@/views/pages/admin-settings/access-settings-tab'
 import DepartmentSettingsTab from '@/views/pages/admin-settings/department-settings-tab'
 import FinanceSettingsTab from '@/views/pages/admin-settings/finance-settings-tab'
 import LocationSettingsTab from '@/views/pages/admin-settings/location-settings-tab'
+import NotificationTemplatesTab from '@/views/pages/admin-settings/notification-templates-tab'
+import ProviderIntegrationsTab from '@/views/pages/admin-settings/provider-integrations-tab'
 import StaffSettingsTab from '@/views/pages/admin-settings/staff-settings-tab'
 
 const AdminSettings = () => {
@@ -27,6 +29,8 @@ const AdminSettings = () => {
             <TabsTrigger value='locations'>Locations</TabsTrigger>
             <TabsTrigger value='finance'>Tax & currency</TabsTrigger>
             <TabsTrigger value='departments'>Departments</TabsTrigger>
+            <TabsTrigger value='integrations'>Payments & messaging</TabsTrigger>
+            <TabsTrigger value='notifications'>Message templates</TabsTrigger>
           </TabsList>
         </div>
         <TabsContent value='staff' className='pt-4'>
@@ -43,6 +47,12 @@ const AdminSettings = () => {
         </TabsContent>
         <TabsContent value='departments' className='pt-4'>
           {activeTab === 'departments' && <DepartmentSettingsTab />}
+        </TabsContent>
+        <TabsContent value='integrations' className='pt-4'>
+          {activeTab === 'integrations' && <ProviderIntegrationsTab />}
+        </TabsContent>
+        <TabsContent value='notifications' className='pt-4'>
+          {activeTab === 'notifications' && <NotificationTemplatesTab />}
         </TabsContent>
       </Tabs>
     </div>

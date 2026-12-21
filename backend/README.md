@@ -41,7 +41,7 @@ The default queue driver is database-backed. Start a worker in a separate termin
 php artisan queue:work database --tries=3
 ```
 
-Configure an enabled Hubtel SMS or SMTP integration and active per-channel event templates in the admin API before expecting customer messages. SMTP passwords are stored encrypted and are never returned by the API. The test-email endpoint sends a real message to the supplied recipient.
+The customer-message migration installs editable SMS and email defaults for order received, payment confirmed, order packed, out-for-delivery, and delivered events. Administrators can edit subjects, message bodies, and active status in Settings > Message templates. Available placeholders are `{sale_number}`, `{customer_name}`, `{total}`, `{currency}`, and `{delivery_status}`. Configure an enabled Hubtel SMS or SMTP integration before expecting delivery. SMTP passwords are stored encrypted and are never returned by the API. The test-email endpoint sends a real message to the supplied recipient.
 
 ## Tests
 

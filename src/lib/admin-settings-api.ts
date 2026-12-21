@@ -151,6 +151,52 @@ export type TaxRatePayload = Pick<
   'name' | 'code' | 'rate' | 'is_compound' | 'position' | 'is_active'
 >
 
+export type ProviderDriver = 'paystack' | 'hubtel_checkout' | 'expresspay' | 'hubtel_sms' | 'smtp'
+
+export type ProviderIntegrationRecord = {
+  id: number
+  code: string
+  name: string
+  category: 'payment' | 'sms' | 'email'
+  driver: ProviderDriver
+  configuration: Record<string, unknown> | null
+  credential_fields: string[]
+  credentials_configured: boolean
+  is_test_mode: boolean
+  is_enabled: boolean
+  is_default: boolean
+  connection_status: 'not_tested' | 'connected' | 'failed'
+  last_tested_at: string | null
+  last_error: string | null
+  webhook_url: string | null
+}
+
+export type ProviderIntegrationPayload = {
+  code?: string
+  name?: string
+  driver?: ProviderDriver
+  credentials?: Record<string, string>
+  configuration?: Record<string, unknown>
+  is_test_mode?: boolean
+  is_enabled?: boolean
+  is_default?: boolean
+}
+
+export type NotificationTemplateRecord = {
+  id: number
+  code: string
+  name: string
+  channel: 'sms' | 'email'
+  subject: string | null
+  body: string
+  variables: string[] | null
+  is_active: boolean
+}
+
+export type NotificationTemplatePayload = Partial<
+  Pick<NotificationTemplateRecord, 'name' | 'subject' | 'body' | 'is_active'>
+>
+
 const getAllPages = async <T,>(path: string): Promise<T[]> => {
   const records: T[] = []
   let page = 1
@@ -253,6 +299,50 @@ export const getAdminModules = () => apiRequest<ApplicationModuleRecord[]>('/adm
 
 export const updateAdminModule = (id: number, payload: Partial<Pick<ApplicationModuleRecord, 'is_enabled'>>) =>
   apiRequest<ApplicationModuleRecord>(`/admin/modules/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+
+export const getProviderIntegrations = () =>
+  apiRequest<ProviderIntegrationRecord[]>('/admin/integrations')
+
+export const createProviderIntegration = (payload: ProviderIntegrationPayload) =>
+  apiRequest<ProviderIntegrationRecord>('/admin/integrations', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+
+export const updateProviderIntegration = (id: number, payload: ProviderIntegrationPayload) =>
+  apiRequest<ProviderIntegrationRecord>(`/admin/integrations/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+
+export const testPaystackIntegration = (id: number) =>
+  apiRequest<{ connection_status: string; last_tested_at: string }>(`/admin/integrations/${id}/test-paystack`, {
+    method: 'POST',
+  })
+
+export const sendIntegrationTestEmail = (id: number, payload: { recipient: string; subject: string; content: string }) =>
+  apiRequest<{ id: number; status: string; recipient: string }>(`/admin/integrations/${id}/send-test-email`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+
+export const sendIntegrationTestSms = (id: number, payload: { recipient: string; content: string }) =>
+  apiRequest<{ id: number; provider_message_id: string | null; status: string; recipient: string }>(
+    `/admin/integrations/${id}/send-test-sms`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  )
+
+export const getAdminNotificationTemplates = () =>
+  apiRequest<NotificationTemplateRecord[]>('/admin/notification-templates')
+
+export const updateAdminNotificationTemplate = (id: number, payload: NotificationTemplatePayload) =>
+  apiRequest<NotificationTemplateRecord>(`/admin/notification-templates/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
   })
