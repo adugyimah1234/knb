@@ -46,6 +46,13 @@ class ReportController extends Controller
             ->get()
             ->groupBy('sale_item_id');
         $items = SaleItem::query()
+            ->with([
+                'product:id,name',
+                'product.media' => fn ($query) => $query
+                    ->where('media_type', 'image')
+                    ->orderBy('sort_order')
+                    ->orderBy('id'),
+            ])
             ->whereHas('sale', fn ($query) => $query
                 ->whereIn('status', ['paid', 'partially_refunded'])
                 ->whereDate('created_at', '>=', $from)
@@ -58,6 +65,12 @@ class ReportController extends Controller
                 return [
                     'product_id' => $productId,
                     'product_name' => $productItems->first()->product_name,
+                    'image' => $productItems->first()->product?->media->first()
+                        ? [
+                            'url' => $productItems->first()->product->media->first()->url,
+                            'alt_text' => $productItems->first()->product->media->first()->alt_text ?: $productItems->first()->product->name,
+                        ]
+                        : null,
                     'quantity_sold' => round((float) $productItems->sum('quantity') - (float) $returned->sum('quantity'), 3),
                     'revenue' => round((float) $productItems->sum('line_total') - (float) $returned->sum('line_total'), 2),
                 ];
@@ -99,12 +112,20 @@ class ReportController extends Controller
                     ->where('is_active', true)
                     ->whereColumn('stock', '<=', 'reorder_level')
                     ->orderBy('stock')
+                    ->with(['media' => fn ($query) => $query
+                        ->where('media_type', 'image')
+                        ->orderBy('sort_order')
+                        ->orderBy('id')])
                     ->get(['id', 'name', 'sku', 'stock', 'reorder_level', 'unit']),
                 'expiring_soon' => Product::query()
                     ->where('is_active', true)
                     ->whereNotNull('expiry_date')
                     ->whereBetween('expiry_date', [today(), today()->addDays(30)])
                     ->orderBy('expiry_date')
+                    ->with(['media' => fn ($query) => $query
+                        ->where('media_type', 'image')
+                        ->orderBy('sort_order')
+                        ->orderBy('id')])
                     ->get(['id', 'name', 'sku', 'stock', 'unit', 'expiry_date']),
             ],
         ]);

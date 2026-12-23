@@ -158,7 +158,9 @@ class StoreApiController extends Controller
             'customer_phone' => ['nullable', 'string', 'max:32'],
         ]);
         $cart = $this->cartForRequest($request);
-        $sale = DB::transaction(function () use ($cart, $saleService, $couponRedemptionService, $data) {
+        $accountCustomer = $request->user('sanctum');
+        $accountCustomer = $accountCustomer instanceof Customer ? $accountCustomer : null;
+        $sale = DB::transaction(function () use ($cart, $saleService, $couponRedemptionService, $data, $accountCustomer) {
             $cart = Cart::query()->lockForUpdate()->findOrFail($cart->id);
             if ($cart->status !== 'active' || $cart->expires_at?->isPast()) {
                 throw ValidationException::withMessages(['cart' => ['Cart token is missing or expired.']]);
@@ -170,11 +172,18 @@ class StoreApiController extends Controller
 
             $billingAddress = $cart->billing_address ?? [];
             $shippingAddress = $cart->shipping_address ?? [];
-            $customerEmail = $data['customer_email'] ?? ($billingAddress['email'] ?? null);
-            $customerName = $data['customer_name']
+            $customerEmail = $accountCustomer?->account_email ?? $data['customer_email'] ?? ($billingAddress['email'] ?? null);
+            $customerName = $accountCustomer?->name
+                ?? $data['customer_name']
                 ?? (trim(($billingAddress['first_name'] ?? '').' '.($billingAddress['last_name'] ?? '')) ?: null);
-            $customerPhone = $data['customer_phone'] ?? ($billingAddress['phone'] ?? null);
-            $customer = $customerEmail
+            $customerPhone = $accountCustomer?->phone ?? $data['customer_phone'] ?? ($billingAddress['phone'] ?? null);
+            if ($accountCustomer) {
+                $billingAddress['email'] = $accountCustomer->account_email;
+                $billingAddress['phone'] = $accountCustomer->phone;
+                $shippingAddress['email'] = $accountCustomer->account_email;
+                $shippingAddress['phone'] = $accountCustomer->phone;
+            }
+            $customer = $accountCustomer ?? ($customerEmail
                 ? Customer::query()->firstOrCreate(
                     ['email' => $customerEmail],
                     [
@@ -182,7 +191,7 @@ class StoreApiController extends Controller
                         'phone' => $customerPhone,
                     ],
                 )
-                : null;
+                : null);
 
             $coupon = null;
             if ($cart->coupon_id) {

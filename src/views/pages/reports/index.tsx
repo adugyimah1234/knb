@@ -21,8 +21,10 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
+import ReportsAssistant from '@/views/pages/reports/reports-assistant'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import ProductImage from '@/components/product-image'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import {
@@ -192,7 +194,7 @@ const ReportsPage = () => {
       <header className='flex flex-wrap items-end justify-between gap-4'>
         <div>
           <p className='text-primary text-sm font-medium'>STORE OPERATIONS / REPORTS</p>
-          <h1 className='font-heading mt-2 text-3xl font-semibold tracking-tight'>Sales & inventory reports</h1>
+          <h1 className='font-heading mt-2 text-3xl font-semibold tracking-tight' data-tour='reports-heading'>Sales & inventory reports</h1>
           <p className='text-muted-foreground mt-1 text-sm'>
             Review sales performance, product movement, and stock that needs attention.
           </p>
@@ -207,7 +209,7 @@ const ReportsPage = () => {
         </Button>
       </header>
 
-      <Card>
+      <Card data-tour='reports-period'>
         <CardHeader>
           <CardTitle>Sales period</CardTitle>
           <CardDescription>Choose the dates used for sales, tax, cashier, and product totals.</CardDescription>
@@ -259,7 +261,7 @@ const ReportsPage = () => {
         </Alert>
       )}
 
-      <section aria-label='Sales summary' className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4'>
+      <section aria-label='Sales summary' className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4' data-tour='reports-metrics'>
         {metrics.map(metric => {
           const Icon = metric.icon
 
@@ -293,7 +295,7 @@ const ReportsPage = () => {
         </AlertDescription>
       </Alert>
 
-      <section className='grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(340px,0.9fr)]'>
+      <section className='grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(340px,0.9fr)]' data-tour='reports-breakdowns'>
         <Card>
           <CardHeader>
             <CardTitle>Top products</CardTitle>
@@ -409,7 +411,7 @@ const ReportsPage = () => {
                   {inventory?.low_stock.length ? (
                     inventory.low_stock.map(item => (
                       <TableRow key={item.id}>
-                        <TableCell className='font-medium'>{item.name}</TableCell>
+                        <TableCell><div className='flex items-center gap-3'><ProductImage name={item.name} src={item.media.find(media => media.media_type === 'image')?.url} alt={item.media.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' /><span className='font-medium'>{item.name}</span></div></TableCell>
                         <TableCell className='font-mono text-xs'>{item.sku}</TableCell>
                         <TableCell className='text-right tabular-nums'>
                           {formatQuantity(item.stock)} {item.unit}
@@ -455,7 +457,7 @@ const ReportsPage = () => {
                   {inventory?.expiring_soon.length ? (
                     inventory.expiring_soon.map(item => (
                       <TableRow key={item.id}>
-                        <TableCell className='font-medium'>{item.name}</TableCell>
+                        <TableCell><div className='flex items-center gap-3'><ProductImage name={item.name} src={item.media.find(media => media.media_type === 'image')?.url} alt={item.media.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' /><span className='font-medium'>{item.name}</span></div></TableCell>
                         <TableCell className='font-mono text-xs'>{item.sku}</TableCell>
                         <TableCell className='text-right'>{formatDate(item.expiry_date)}</TableCell>
                         <TableCell className='text-right tabular-nums'>
@@ -476,6 +478,8 @@ const ReportsPage = () => {
           </CardContent>
         </Card>
       </section>
+
+      <ReportsAssistant />
     </div>
   )
 }

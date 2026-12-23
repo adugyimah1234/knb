@@ -100,6 +100,7 @@ class StockCountController extends Controller
                 'location:id,name,code',
                 'creator:id,name',
                 'items.product:id,name,sku,unit',
+                'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
                 'items.variant:id,product_id,sku',
             ]);
         });
@@ -115,6 +116,7 @@ class StockCountController extends Controller
                 'creator:id,name',
                 'approver:id,name',
                 'items.product:id,name,sku,unit',
+                'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
                 'items.variant:id,product_id,sku',
             ]),
         ]);
@@ -145,7 +147,12 @@ class StockCountController extends Controller
             return $count->refresh();
         });
 
-        return response()->json(['data' => $count]);
+        return response()->json(['data' => $count->load([
+            'location',
+            'items.product',
+            'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
+            'items.variant',
+        ])]);
     }
 
     public function updateItem(
@@ -178,7 +185,11 @@ class StockCountController extends Controller
                 'counted_at' => now(),
             ]);
 
-            return $item->refresh()->load(['product:id,name,sku,unit', 'variant:id,product_id,sku']);
+            return $item->refresh()->load([
+                'product:id,name,sku,unit',
+                'product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
+                'variant:id,product_id,sku',
+            ]);
         });
 
         return response()->json(['data' => $item]);
@@ -204,7 +215,12 @@ class StockCountController extends Controller
             return $count->refresh();
         });
 
-        return response()->json(['data' => $count->load(['location', 'items.product', 'items.variant'])]);
+        return response()->json(['data' => $count->load([
+            'location',
+            'items.product',
+            'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
+            'items.variant',
+        ])]);
     }
 
     public function approve(
@@ -266,7 +282,14 @@ class StockCountController extends Controller
             return $count->refresh();
         });
 
-        return response()->json(['data' => $count->load(['location', 'creator:id,name', 'approver:id,name', 'items.product', 'items.variant'])]);
+        return response()->json(['data' => $count->load([
+            'location',
+            'creator:id,name',
+            'approver:id,name',
+            'items.product',
+            'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
+            'items.variant',
+        ])]);
     }
 
     public function cancel(Request $request, StockCount $stockCount): JsonResponse
@@ -288,6 +311,11 @@ class StockCountController extends Controller
             return $count->refresh();
         });
 
-        return response()->json(['data' => $count]);
+        return response()->json(['data' => $count->load([
+            'location',
+            'items.product',
+            'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
+            'items.variant',
+        ])]);
     }
 }

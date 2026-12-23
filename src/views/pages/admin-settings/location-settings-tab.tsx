@@ -341,6 +341,10 @@ const LocationSettingsTab = () => {
                   <FieldLabel htmlFor='location-type'>Location type</FieldLabel>
                   <Select
                     value={draft.location_type}
+                    items={[
+                      { value: 'store', label: 'Store' },
+                      { value: 'warehouse', label: 'Warehouse' },
+                    ]}
                     onValueChange={value =>
                       value && setDraft({ ...draft, location_type: value as LocationDraft['location_type'] })
                     }
@@ -377,6 +381,15 @@ const LocationSettingsTab = () => {
                   <FieldLabel htmlFor='location-currency'>Default currency</FieldLabel>
                   <Select
                     value={draft.currency}
+                    items={[
+                      ...(draft.currency &&
+                      !currencies.some(currency => currency.code === draft.currency && currency.is_active)
+                        ? [{ value: draft.currency, label: `${draft.currency} (inactive or not configured)` }]
+                        : []),
+                      ...currencies
+                        .filter(currency => currency.is_active)
+                        .map(currency => ({ value: currency.code, label: `${currency.code} - ${currency.name}` })),
+                    ]}
                     onValueChange={value => value && setDraft({ ...draft, currency: value })}
                   >
                     <SelectTrigger id='location-currency' className='w-full'>

@@ -309,23 +309,23 @@ const CustomersPage = () => {
             <span className='size-2 rounded-full bg-primary' />
             Store <span aria-hidden='true'>/</span> Customer relationships
           </div>
-          <h1 className='font-heading text-3xl font-semibold tracking-tight'>Customers & loyalty</h1>
+          <h1 className='font-heading text-3xl font-semibold tracking-tight' data-tour='customers-heading'>Customers & loyalty</h1>
           <p className='mt-1 text-sm text-muted-foreground'>Keep customer records accurate and manage rewards transparently.</p>
         </div>
         {tab === 'customers' && (
-          <Button onClick={openNewCustomer}><Plus data-icon='inline-start' />Add customer</Button>
+          <Button data-tour='customers-add' onClick={openNewCustomer}><Plus data-icon='inline-start' />Add customer</Button>
         )}
       </header>
 
       <Tabs value={tab} onValueChange={changeTab}>
         <TabsList>
-          <TabsTrigger value='customers'><Users data-icon='inline-start' />Customers</TabsTrigger>
-          <TabsTrigger value='program'><Award data-icon='inline-start' />Loyalty program</TabsTrigger>
+          <TabsTrigger value='customers' data-tour='customers-tab'><Users data-icon='inline-start' />Customers</TabsTrigger>
+          <TabsTrigger value='program' data-tour='customers-program-tab'><Award data-icon='inline-start' />Loyalty program</TabsTrigger>
         </TabsList>
 
         <TabsContent value='customers'>
           {error && <Alert variant='destructive'><AlertTitle>Customer register unavailable</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
-          <Card>
+          <Card data-tour='customers-register'>
             <CardHeader className='gap-4 sm:flex-row sm:items-center sm:justify-between'>
               <div>
                 <CardTitle>Customer register</CardTitle>
@@ -376,7 +376,7 @@ const CustomersPage = () => {
             <div className='grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(280px,0.7fr)]'><Skeleton className='h-96 rounded-xl' /><Skeleton className='h-72 rounded-xl' /></div>
           ) : program ? (
             <div className='grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(280px,0.7fr)]'>
-              <Card>
+              <Card data-tour='customers-program'>
                 <CardHeader>
                   <CardTitle>Program rules</CardTitle>
                   <CardDescription>Points are earned from paid sales linked to a customer. Redemptions are applied at checkout.</CardDescription>

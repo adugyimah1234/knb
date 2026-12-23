@@ -17,6 +17,7 @@ export type DashboardData = {
   stockAlerts: {
     id: number
     name: string
+    image: { url: string; alt_text: string } | null
     category: string | null
     unit: string
     stock: number
@@ -26,6 +27,7 @@ export type DashboardData = {
   expiringSoon: {
     id: number
     name: string
+    image: { url: string; alt_text: string } | null
     category: string | null
     unit: string
     stock: number
@@ -47,6 +49,7 @@ export type DashboardData = {
     id: number
     name: string
     category: string
+    image: { url: string; alt_text: string } | null
     quantitySold: number
     revenue: number
   }[]
@@ -67,6 +70,7 @@ export type SalesReport = {
   top_products: {
     product_id: number
     product_name: string
+    image: { url: string; alt_text: string } | null
     quantity_sold: number
     revenue: number
   }[]
@@ -77,6 +81,7 @@ export type InventoryReport = {
     id: number
     name: string
     sku: string
+    media: { url: string; alt_text: string | null; media_type: string }[]
     stock: string
     reorder_level: string
     unit: string
@@ -85,6 +90,7 @@ export type InventoryReport = {
     id: number
     name: string
     sku: string
+    media: { url: string; alt_text: string | null; media_type: string }[]
     stock: string
     unit: string
     expiry_date: string
@@ -119,6 +125,7 @@ export type PosProduct = {
   unit_price: string
   unit_price_by_currency: Record<string, string>
   available_quantity: string
+  image: { url: string; alt_text: string | null } | null
   variants: PosProductVariant[]
   tax_rates: { name: string; code: string; rate: string; is_compound: boolean }[]
 }

@@ -13,6 +13,9 @@ use App\Http\Controllers\Api\CashierShiftController;
 use App\Http\Controllers\Api\CurrencyController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\GeminiAiController;
+use App\Http\Controllers\Api\GeneralSettingsController;
+use App\Http\Controllers\Api\WebsiteSettingsController;
 use App\Http\Controllers\Api\DeliveryController;
 use App\Http\Controllers\Api\DepartmentController;
 use App\Http\Controllers\Api\EmployeeController;
@@ -26,6 +29,7 @@ use App\Http\Controllers\Api\LoyaltyController;
 use App\Http\Controllers\Api\OfflineSaleSyncController;
 use App\Http\Controllers\Api\MarketplaceController;
 use App\Http\Controllers\Api\StoreApiController;
+use App\Http\Controllers\Api\StorefrontCustomerController;
 use App\Http\Controllers\Api\ProductImportExportController;
 use App\Http\Controllers\Api\ProductMediaController;
 use App\Http\Controllers\Api\ProductReviewController;
@@ -49,6 +53,7 @@ use App\Http\Controllers\Api\StoreLocationController;
 use App\Http\Controllers\Api\ShiftController;
 use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\SupplierBillController;
+use App\Http\Controllers\Api\SupplierPortalController;
 use App\Http\Controllers\Api\TaxRateController;
 use App\Http\Controllers\Api\TaxSubmissionController;
 use Illuminate\Support\Facades\Route;
@@ -56,13 +61,28 @@ use Illuminate\Support\Facades\Route;
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
 Route::post('/auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1');
+Route::post('/supplier-portal/login', [SupplierPortalController::class, 'login'])->middleware('throttle:10,1');
+Route::post('/supplier-portal/activate', [SupplierPortalController::class, 'activate'])->middleware('throttle:10,1');
+Route::get('/general-settings/public', [GeneralSettingsController::class, 'publicSettings']);
+Route::get('/website-settings/public', [WebsiteSettingsController::class, 'publicStatus']);
+
+Route::prefix('supplier-portal')->middleware(['auth:sanctum', 'supplier.portal'])->group(function () {
+    Route::get('/me', [SupplierPortalController::class, 'me']);
+    Route::post('/logout', [SupplierPortalController::class, 'logout']);
+    Route::get('/orders', [SupplierPortalController::class, 'orders']);
+    Route::get('/orders/{purchaseOrderId}', [SupplierPortalController::class, 'showOrder'])->whereNumber('purchaseOrderId');
+    Route::post('/orders/{purchaseOrderId}/response', [SupplierPortalController::class, 'respondToOrder'])->whereNumber('purchaseOrderId');
+    Route::post('/orders/{purchaseOrderId}/shipment', [SupplierPortalController::class, 'updateShipment'])->whereNumber('purchaseOrderId');
+    Route::get('/supplies', [SupplierPortalController::class, 'supplies']);
+    Route::patch('/supplies/{supplierProductId}', [SupplierPortalController::class, 'updateSupply'])->whereNumber('supplierProductId');
+});
 
 Route::prefix('webhooks/payments')->middleware('throttle:120,1')->group(function () {
     Route::post('/paystack/{code}', [PaymentWebhookController::class, 'paystack']);
     Route::post('/hubtel_checkout/{code}', [PaymentWebhookController::class, 'hubtel']);
 });
 
-Route::middleware(['marketplace.key', 'throttle:60,1'])->prefix('marketplace')->group(function () {
+Route::middleware(['storefront.enabled', 'marketplace.key', 'throttle:60,1'])->prefix('marketplace')->group(function () {
     Route::get('/payment-provider', [MarketplaceController::class, 'paymentProvider']);
     Route::get('/products', [MarketplaceController::class, 'products']);
     Route::get('/products/{identifier}', [MarketplaceController::class, 'product']);
@@ -72,7 +92,10 @@ Route::middleware(['marketplace.key', 'throttle:60,1'])->prefix('marketplace')->
     Route::get('/orders/{trackingToken}', [MarketplaceController::class, 'trackOrder']);
 });
 
-Route::prefix('store/v1')->middleware('throttle:120,1')->group(function () {
+Route::prefix('store/v1')->middleware(['storefront.enabled', 'throttle:120,1'])->group(function () {
+    Route::post('/customer/register', [StorefrontCustomerController::class, 'register'])->middleware('throttle:5,1');
+    Route::post('/customer/login', [StorefrontCustomerController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('/customer/google', [StorefrontCustomerController::class, 'googleLogin'])->middleware('throttle:10,1');
     Route::get('/products/{product}/reviews', [ProductReviewController::class, 'storefrontIndex']);
     Route::post('/products/{product}/reviews', [ProductReviewController::class, 'submitStorefrontReview'])->middleware('throttle:5,1');
     Route::get('/cart', [StoreApiController::class, 'cart']);
@@ -85,6 +108,14 @@ Route::prefix('store/v1')->middleware('throttle:120,1')->group(function () {
     Route::get('/cart/shipping-rates', [StoreApiController::class, 'shippingRates']);
     Route::post('/cart/shipping-rate', [StoreApiController::class, 'selectShipping']);
     Route::post('/checkout', [StoreApiController::class, 'checkout']);
+
+    Route::middleware('auth:sanctum')->prefix('customer')->group(function () {
+        Route::get('/', [StorefrontCustomerController::class, 'show']);
+        Route::put('/', [StorefrontCustomerController::class, 'update']);
+        Route::put('/password', [StorefrontCustomerController::class, 'updatePassword']);
+        Route::get('/orders', [StorefrontCustomerController::class, 'orders']);
+        Route::post('/logout', [StorefrontCustomerController::class, 'logout']);
+    });
 });
 
 Route::prefix('integration/v1')->group(function () {
@@ -145,7 +176,10 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
     Route::delete('/products/{product}/variants/{variant}', [ProductVariantController::class, 'destroy'])->middleware('permission:catalog.variants.delete');
     Route::post('/products', [ProductController::class, 'store'])->middleware('permission:catalog.products.create');
     Route::post('/products/{product}/media', [ProductMediaController::class, 'store'])->middleware('permission:catalog.products.update');
+    Route::post('/products/{product}/generate-image', [GeminiAiController::class, 'generateProductImage'])
+        ->middleware(['permission:catalog.products.update', 'throttle:10,1']);
     Route::delete('/products/{product}/media/{media}', [ProductMediaController::class, 'destroy'])->middleware('permission:catalog.products.update');
+    Route::post('/products/bulk/tax-rates', [ProductController::class, 'bulkAddTaxRates'])->middleware('permission:catalog.products.update');
     Route::post('/products/import', [ProductImportExportController::class, 'import'])->middleware('permission:catalog.products.create');
     Route::get('/products/import/template', [ProductImportExportController::class, 'template'])->middleware('permission:catalog.products.view');
     Route::post('/products/export', [ProductImportExportController::class, 'export'])->middleware('permission:catalog.products.view');
@@ -188,6 +222,8 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
     Route::get('/suppliers', [SupplierController::class, 'index'])->middleware('permission:purchasing.suppliers.view');
     Route::post('/suppliers', [SupplierController::class, 'store'])->middleware('permission:purchasing.suppliers.create');
     Route::patch('/suppliers/{supplier}', [SupplierController::class, 'update'])->middleware('permission:purchasing.suppliers.update');
+    Route::post('/suppliers/{supplier}/portal-invitation', [SupplierController::class, 'invitePortal'])->middleware('permission:purchasing.suppliers.update');
+    Route::patch('/suppliers/{supplier}/portal-account', [SupplierController::class, 'updatePortal'])->middleware('permission:purchasing.suppliers.update');
 
     Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])->middleware('permission:purchasing.purchase-orders.view');
     Route::post('/purchase-orders', [PurchaseOrderController::class, 'store'])->middleware('permission:purchasing.purchase-orders.create');
@@ -213,6 +249,8 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
 
     Route::get('/reports/sales', [ReportController::class, 'sales'])->middleware('permission:accounting.reports.view');
     Route::get('/reports/inventory', [ReportController::class, 'inventory'])->middleware('permission:accounting.reports.view');
+    Route::post('/reports/assistant', [GeminiAiController::class, 'askReports'])
+        ->middleware(['permission:accounting.reports.view', 'throttle:20,1']);
     Route::get('/accounting/accounts', [AccountingController::class, 'accounts'])->middleware('permission:accounting.ledger.view');
     Route::post('/accounting/accounts', [AccountingController::class, 'storeAccount'])->middleware('permission:accounting.ledger.create');
     Route::patch('/accounting/accounts/{ledgerAccount}', [AccountingController::class, 'updateAccount'])->middleware('permission:accounting.ledger.update');
@@ -348,6 +386,12 @@ Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
     Route::post('/hr/payroll/runs/{payrollRun}/cancel', [PayrollController::class, 'cancel'])->middleware('permission:hr.payroll.update');
 
     Route::prefix('admin')->group(function () {
+        Route::get('/website-settings', [WebsiteSettingsController::class, 'show'])->middleware('permission:administration.settings.view');
+        Route::put('/website-settings', [WebsiteSettingsController::class, 'update'])->middleware('permission:administration.settings.update');
+        Route::get('/general-settings', [GeneralSettingsController::class, 'index'])->middleware('permission:administration.settings.view');
+        Route::put('/general-settings', [GeneralSettingsController::class, 'update'])->middleware('permission:administration.settings.update');
+        Route::post('/general-settings/assets/{asset}', [GeneralSettingsController::class, 'uploadAsset'])->middleware('permission:administration.settings.update');
+        Route::delete('/general-settings/assets/{asset}', [GeneralSettingsController::class, 'deleteAsset'])->middleware('permission:administration.settings.update');
         Route::get('/product-reviews', [ProductReviewController::class, 'index'])->middleware('permission:catalog.products.view');
         Route::patch('/product-reviews/{review}/moderate', [ProductReviewController::class, 'moderate'])->middleware('permission:catalog.products.update');
         Route::get('/sales-channels', [SalesChannelController::class, 'index'])->middleware('permission:integrations.api-clients.view');

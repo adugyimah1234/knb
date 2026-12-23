@@ -504,6 +504,7 @@ const StaffSettingsTab = () => {
                   <FieldLabel htmlFor='staff-role'>Primary access role</FieldLabel>
                   <Select
                     value={draft.role}
+                    items={staffRoles}
                     onValueChange={value => value && setDraft({ ...draft, role: value as StaffRole })}
                   >
                     <SelectTrigger id='staff-role' className='w-full'>
@@ -542,7 +543,9 @@ const StaffSettingsTab = () => {
                     value={draft.password}
                     onChange={event => setDraft({ ...draft, password: event.target.value })}
                   />
-                  <FieldDescription>At least 12 characters.</FieldDescription>
+                  <FieldDescription>
+                    At least 12 characters. Existing passwords are never shown; enter a new password only when resetting it.
+                  </FieldDescription>
                 </Field>
               </div>
 
@@ -597,6 +600,7 @@ const StaffSettingsTab = () => {
                     <FieldLabel htmlFor='employee-type'>Employment type</FieldLabel>
                     <Select
                       value={draft.employment_type}
+                      items={employmentTypes}
                       onValueChange={value =>
                         value && setDraft({ ...draft, employment_type: value as EmploymentType })
                       }
@@ -628,6 +632,12 @@ const StaffSettingsTab = () => {
                     <FieldLabel htmlFor='employee-department'>Department</FieldLabel>
                     <Select
                       value={draft.department_id || 'none'}
+                      items={[
+                        { value: 'none', label: 'No department' },
+                        ...departments
+                          .filter(department => department.is_active)
+                          .map(department => ({ value: String(department.id), label: department.name })),
+                      ]}
                       onValueChange={value =>
                         value && setDraft({ ...draft, department_id: value === 'none' ? '' : value })
                       }
@@ -653,6 +663,12 @@ const StaffSettingsTab = () => {
                     <FieldLabel htmlFor='employee-location'>Primary location</FieldLabel>
                     <Select
                       value={draft.store_location_id || 'none'}
+                      items={[
+                        { value: 'none', label: 'No assigned location' },
+                        ...locations
+                          .filter(location => location.is_active)
+                          .map(location => ({ value: String(location.id), label: location.name })),
+                      ]}
                       onValueChange={value =>
                         value && setDraft({ ...draft, store_location_id: value === 'none' ? '' : value })
                       }
@@ -678,6 +694,12 @@ const StaffSettingsTab = () => {
                     <FieldLabel htmlFor='employee-manager'>Reports to</FieldLabel>
                     <Select
                       value={draft.manager_id || 'none'}
+                      items={[
+                        { value: 'none', label: 'No manager' },
+                        ...staff
+                          .filter(user => user.is_active && user.id !== editingStaff?.id)
+                          .map(user => ({ value: String(user.id), label: user.name })),
+                      ]}
                       onValueChange={value =>
                         value && setDraft({ ...draft, manager_id: value === 'none' ? '' : value })
                       }

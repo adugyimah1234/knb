@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type FormEvent } from 'react'
 
-import { Archive, CirclePlus, Download, LoaderCircle, MessageSquareText, Package, Pencil, RefreshCw, Search, Settings2, Tags, Trash2, Upload } from 'lucide-react'
+import { Archive, CirclePlus, Download, Ellipsis, Eye, Images, LoaderCircle, MessageSquareText, Package, Pencil, Percent, RefreshCw, Search, Settings2, Sparkles, Star, Tags, Trash2, Upload } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
@@ -17,7 +17,12 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import ProductImage from '@/components/product-image'
+import BulkProductImageUpload from '@/views/pages/catalog/bulk-product-image-upload'
 import { ApiError, clearAccessToken, getAccessToken } from '@/lib/retail-api'
+import { generateProductImage, type GeminiGeneratedImage } from '@/lib/ai-api'
 import {
   createProduct,
   createProductVariant,
@@ -25,6 +30,7 @@ import {
   getCatalogTaxonomies,
   getProductVariants,
   getProducts,
+  bulkAddProductTaxRates,
   downloadProductImportTemplate,
   importProducts,
   uploadProductMedia,
@@ -61,12 +67,30 @@ type Draft = {
   taxes: number[]
 }
 
+type ProductFilters = {
+  categoryId: string
+  productType: string
+  stockStatus: string
+  brandId: string
+}
+
+type ProductBulkAction = '' | 'activate' | 'deactivate' | 'feature' | 'unfeature'
+
+const emptyProductFilters: ProductFilters = { categoryId: '', productType: '', stockStatus: '', brandId: '' }
+
 const blankDraft = (location = ''): Draft => ({
   name: '', sku: '', barcode: '', category: '', brandId: '', categoryIds: [], tagIds: [], unit: 'each', price: '', cost: '0',
   reorder: '0', expiry: '', opening: '0', location, taxes: [],
 })
 
 const money = (value: string | number) => new Intl.NumberFormat('en-GH', { style: 'currency', currency: 'GHS' }).format(Number(value) || 0)
+
+const formatProductDate = (value?: string) => {
+  if (!value) return '—'
+  const date = new Date(value)
+
+  return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('en-GH', { dateStyle: 'medium' }).format(date)
+}
 
 const downloadBlob = (blob: Blob, fileName: string) => {
   const url = URL.createObjectURL(blob)
@@ -100,14 +124,27 @@ const CatalogPage = () => {
   const [total, setTotal] = useState(0)
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
+  const [filterDraft, setFilterDraft] = useState<ProductFilters>(emptyProductFilters)
+  const [filters, setFilters] = useState<ProductFilters>(emptyProductFilters)
+  const [selectedProductIds, setSelectedProductIds] = useState<number[]>([])
+  const [bulkAction, setBulkAction] = useState<ProductBulkAction>('')
+  const [applyingBulkAction, setApplyingBulkAction] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [bulkImagesOpen, setBulkImagesOpen] = useState(false)
+  const [bulkTaxDialogOpen, setBulkTaxDialogOpen] = useState(false)
+  const [bulkTaxRateIds, setBulkTaxRateIds] = useState<number[]>([])
+  const [bulkTaxSaving, setBulkTaxSaving] = useState(false)
   const [taxonomyDialogOpen, setTaxonomyDialogOpen] = useState(false)
   const [reviewsDialogOpen, setReviewsDialogOpen] = useState(false)
   const [imageFiles, setImageFiles] = useState<File[]>([])
   const [productMedia, setProductMedia] = useState<ProductMedia[]>([])
+  const [imageBrief, setImageBrief] = useState('')
+  const [generatedImage, setGeneratedImage] = useState<GeminiGeneratedImage | null>(null)
+  const [generatingImage, setGeneratingImage] = useState(false)
+  const [savingGeneratedImage, setSavingGeneratedImage] = useState(false)
   const [importDialogOpen, setImportDialogOpen] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importMode, setImportMode] = useState<'create' | 'upsert'>('create')
@@ -140,7 +177,11 @@ const CatalogPage = () => {
   }, [router])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => { setQuery(search.trim()); setPage(1) }, 250)
+    const timer = window.setTimeout(() => {
+      setQuery(search.trim())
+      setPage(1)
+      setSelectedProductIds([])
+    }, 250)
 
     return () => window.clearTimeout(timer)
   }, [search])
@@ -161,7 +202,16 @@ const CatalogPage = () => {
 
       try {
         const [result, locationResult, taxResult, taxonomyResult] = await Promise.all([
-          getProducts({ page, query, perPage: 25, activeOnly: false }),
+          getProducts({
+            page,
+            query,
+            perPage: 25,
+            activeOnly: false,
+            categoryId: filters.categoryId ? Number(filters.categoryId) : undefined,
+            productType: filters.productType || undefined,
+            stockStatus: filters.stockStatus || undefined,
+            brandId: filters.brandId ? Number(filters.brandId) : undefined,
+          }),
           getAdminLocations(),
           getAdminTaxRates(),
           getCatalogTaxonomies(),
@@ -188,7 +238,7 @@ const CatalogPage = () => {
     void load()
 
     return () => { active = false }
-  }, [onError, page, query, refresh, router])
+  }, [filters, onError, page, query, refresh, router])
 
   const startCreate = () => {
     const primary = activeLocations.find(location => location.is_primary) ?? activeLocations[0]
@@ -197,6 +247,8 @@ const CatalogPage = () => {
     setDraft(blankDraft(primary ? String(primary.id) : ''))
     setProductMedia([])
     setImageFiles([])
+    setGeneratedImage(null)
+    setImageBrief('')
     setDialogOpen(true)
   }
 
@@ -235,6 +287,27 @@ const CatalogPage = () => {
     const csv = rows.map(row => row.map(csvCell).join(',')).join('\r\n')
 
     downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `product-import-errors-${importResult.id}.csv`)
+  }
+
+  const applyBulkTaxRates = async () => {
+    setBulkTaxSaving(true)
+
+    try {
+      const result = await bulkAddProductTaxRates(bulkTaxRateIds)
+
+      toast.success(`Added the selected tax rates to ${result.products_count} products.`)
+      setBulkTaxDialogOpen(false)
+      setRefresh(current => current + 1)
+    } catch (cause) {
+      onError(cause)
+    } finally {
+      setBulkTaxSaving(false)
+    }
+  }
+
+  const startBulkTaxAssignment = () => {
+    setBulkTaxRateIds([])
+    setBulkTaxDialogOpen(true)
   }
 
   const submitProductImport = async (event: FormEvent<HTMLFormElement>) => {
@@ -295,7 +368,44 @@ const CatalogPage = () => {
     })
     setProductMedia(product.media ?? [])
     setImageFiles([])
+    setGeneratedImage(null)
+    setImageBrief('')
     setDialogOpen(true)
+  }
+
+  const generateImageDraft = async () => {
+    if (!editing) return
+    setGeneratingImage(true)
+
+    try {
+      setGeneratedImage(await generateProductImage(editing.id, imageBrief.trim()))
+    } catch (cause) {
+      onError(cause)
+    } finally {
+      setGeneratingImage(false)
+    }
+  }
+
+  const saveGeneratedImageDraft = async () => {
+    if (!editing || !generatedImage) return
+    setSavingGeneratedImage(true)
+
+    try {
+      const binary = atob(generatedImage.data)
+      const bytes = Uint8Array.from(binary, character => character.charCodeAt(0))
+      const extension = generatedImage.mime_type.split('/')[1].replace('jpeg', 'jpg')
+      const file = new File([bytes], `${editing.sku}-ai.${extension}`, { type: generatedImage.mime_type })
+      const media = await uploadProductMedia(editing.id, [file])
+
+      setProductMedia(current => [...current, ...media])
+      setGeneratedImage(null)
+      setRefresh(current => current + 1)
+      toast.success('AI image saved to the product. Review it before publishing.')
+    } catch (cause) {
+      onError(cause)
+    } finally {
+      setSavingGeneratedImage(false)
+    }
   }
 
   const saveProduct = async (event: FormEvent<HTMLFormElement>) => {
@@ -369,6 +479,50 @@ const CatalogPage = () => {
     } catch (cause) { onError(cause) }
   }
 
+  const toggleFeatured = async (product: CatalogProduct) => {
+    try {
+      await updateProduct(product.id, { is_featured: !product.is_featured })
+      setProducts(current => current.map(item => item.id === product.id ? { ...item, is_featured: !product.is_featured } : item))
+      toast.success(product.is_featured ? 'Product removed from featured.' : 'Product featured.')
+    } catch (cause) {
+      onError(cause)
+    }
+  }
+
+  const applyBulkAction = async () => {
+    if (!selectedProductIds.length || !bulkAction) return
+
+    const update = bulkAction === 'activate'
+      ? { is_active: true }
+      : bulkAction === 'deactivate'
+        ? { is_active: false }
+        : bulkAction === 'feature'
+          ? { is_featured: true }
+          : { is_featured: false }
+
+    setApplyingBulkAction(true)
+
+    try {
+      const results = await Promise.allSettled(selectedProductIds.map(id => updateProduct(id, update)))
+      const failed = results.filter(result => result.status === 'rejected')
+      const updated = results.length - failed.length
+
+      if (failed.length) {
+        const firstFailure = failed[0]
+
+        toast.error(`${updated} product${updated === 1 ? '' : 's'} updated; ${failed.length} failed. ${firstFailure.reason instanceof Error ? firstFailure.reason.message : ''}`)
+      } else {
+        toast.success(`Updated ${updated} product${updated === 1 ? '' : 's'}.`)
+      }
+
+      setSelectedProductIds([])
+      setBulkAction('')
+      setRefresh(value => value + 1)
+    } finally {
+      setApplyingBulkAction(false)
+    }
+  }
+
   const showVariants = async (product: CatalogProduct) => {
     setVariantProduct(product)
     setVariantsOpen(true)
@@ -415,50 +569,101 @@ const CatalogPage = () => {
 
   return (
     <div className='flex flex-col gap-6'>
-      <header className='flex flex-col justify-between gap-4 sm:flex-row sm:items-end'>
+      <header className='flex flex-col justify-between gap-4 border-b pb-5 sm:flex-row sm:items-end'>
         <div className='flex flex-col gap-1'>
-          <div className='flex items-center gap-2 text-sm text-muted-foreground'><Package /><span>Catalog management</span></div>
-          <h1 className='text-2xl font-semibold tracking-tight'>Products</h1>
-          <p className='text-sm text-muted-foreground'>Maintain sellable items, pricing, tax treatment and stock thresholds.</p>
+          <div className='flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase'><Package className='size-4' /><span>Catalog management</span></div>
+          <h1 className='text-2xl font-semibold tracking-tight' data-tour='catalog-heading'>Products</h1>
+          <p className='text-sm text-muted-foreground'>Manage your products, pricing, tax treatment and stock levels.</p>
         </div>
-        <div className='flex flex-wrap gap-2'>
-          <Button variant='outline' onClick={() => setReviewsDialogOpen(true)}><MessageSquareText data-icon='inline-start' />Reviews</Button>
-          <Button variant='outline' onClick={() => setTaxonomyDialogOpen(true)}><Settings2 data-icon='inline-start' />Categories & brands</Button>
-          <Button variant='outline' onClick={startImport}><Upload data-icon='inline-start' />Import products</Button>
-          <Button onClick={startCreate}><CirclePlus data-icon='inline-start' />Add product</Button>
+        <div className='flex flex-wrap items-center gap-2' data-tour='catalog-actions'>
+          <Button variant='outline' onClick={startImport}><Upload data-icon='inline-start' />Import CSV</Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant='outline' />}>
+              <Ellipsis data-icon='inline-start' />More
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align='end' className='w-56'>
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Catalog tools</DropdownMenuLabel>
+                <DropdownMenuItem onClick={() => setTaxonomyDialogOpen(true)}><Settings2 />Categories & brands</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setReviewsDialogOpen(true)}><MessageSquareText />Reviews</DropdownMenuItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuItem onClick={() => setBulkImagesOpen(true)}><Images />Bulk images</DropdownMenuItem>
+                <DropdownMenuItem onClick={startBulkTaxAssignment}><Percent />Bulk taxes</DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button data-tour='catalog-add-product' onClick={startCreate}><CirclePlus data-icon='inline-start' />Add product</Button>
         </div>
       </header>
+      <div className='flex flex-col gap-6'>
       {error && !products.length && <Alert variant='destructive'><AlertDescription>{error}</AlertDescription></Alert>}
       <div className='grid gap-4 sm:grid-cols-3'>
         <Stat title='Products in catalog' value={loading ? '—' : total} detail='Active and inactive records' />
         <Stat title='Active on this page' value={loading ? '—' : activeCount} detail='Available for POS sales' />
         <Stat title='At/below reorder level' value={loading ? '—' : lowCount} detail='On this result page' />
       </div>
-      <Card>
-        <CardHeader className='gap-4 sm:flex-row sm:items-center sm:justify-between'>
-          <div><CardTitle>Product register</CardTitle><CardDescription>Search by name, SKU or barcode.</CardDescription></div>
-          <div className='flex gap-2'>
-            <div className='relative w-full sm:w-72'><Search className='absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground' /><Input className='pl-9' aria-label='Search products' placeholder='Search products' value={search} onChange={event => setSearch(event.target.value)} /></div>
-            <Button variant='outline' size='icon' aria-label='Refresh products' onClick={() => setRefresh(value => value + 1)}><RefreshCw /></Button>
+      <Card data-tour='catalog-register'>
+        <CardHeader className='gap-4'>
+          <div className='flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'>
+            <div><CardTitle>Product register</CardTitle><CardDescription>Search and filter your catalog, then manage products from one place.</CardDescription></div>
+            <div className='flex gap-2'>
+              <div className='relative w-full sm:w-72'><Search className='absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground' /><Input className='pl-9' aria-label='Search products' placeholder='Search name, SKU or barcode' value={search} onChange={event => setSearch(event.target.value)} /></div>
+              <Button variant='outline' size='icon' aria-label='Refresh products' onClick={() => setRefresh(value => value + 1)}><RefreshCw /></Button>
+            </div>
+          </div>
+          <div className='flex flex-col gap-2 border-t pt-4 xl:flex-row xl:items-center'>
+            <div className='grid flex-1 gap-2 sm:grid-cols-2 xl:grid-cols-4'>
+              <Select value={filterDraft.categoryId || 'all'} onValueChange={value => setFilterDraft(current => ({ ...current, categoryId: value === 'all' || !value ? '' : value }))}>
+                <SelectTrigger aria-label='Filter by category' className='w-full'><SelectValue placeholder='All categories' /></SelectTrigger>
+                <SelectContent><SelectGroup><SelectItem value='all'>All categories</SelectItem>{categories.filter(category => category.is_active).map(category => <SelectItem key={category.id} value={String(category.id)}>{category.name}</SelectItem>)}</SelectGroup></SelectContent>
+              </Select>
+              <Select value={filterDraft.productType || 'all'} onValueChange={value => setFilterDraft(current => ({ ...current, productType: value === 'all' || !value ? '' : value }))}>
+                <SelectTrigger aria-label='Filter by product type' className='w-full'><SelectValue placeholder='All product types' /></SelectTrigger>
+                <SelectContent><SelectGroup><SelectItem value='all'>All product types</SelectItem><SelectItem value='simple'>Simple</SelectItem><SelectItem value='variable'>Variable</SelectItem><SelectItem value='grouped'>Grouped</SelectItem><SelectItem value='external'>External</SelectItem></SelectGroup></SelectContent>
+              </Select>
+              <Select value={filterDraft.stockStatus || 'all'} onValueChange={value => setFilterDraft(current => ({ ...current, stockStatus: value === 'all' || !value ? '' : value }))}>
+                <SelectTrigger aria-label='Filter by stock status' className='w-full'><SelectValue placeholder='All stock statuses' /></SelectTrigger>
+                <SelectContent><SelectGroup><SelectItem value='all'>All stock statuses</SelectItem><SelectItem value='instock'>In stock</SelectItem><SelectItem value='outofstock'>Out of stock</SelectItem><SelectItem value='onbackorder'>On backorder</SelectItem></SelectGroup></SelectContent>
+              </Select>
+              <Select value={filterDraft.brandId || 'all'} onValueChange={value => setFilterDraft(current => ({ ...current, brandId: value === 'all' || !value ? '' : value }))}>
+                <SelectTrigger aria-label='Filter by brand' className='w-full'><SelectValue placeholder='All brands' /></SelectTrigger>
+                <SelectContent><SelectGroup><SelectItem value='all'>All brands</SelectItem>{brands.filter(brand => brand.is_active).map(brand => <SelectItem key={brand.id} value={String(brand.id)}>{brand.name}</SelectItem>)}</SelectGroup></SelectContent>
+              </Select>
+            </div>
+            <div className='flex gap-2'>
+              <Button variant='outline' onClick={() => { setFilters({ ...filterDraft }); setPage(1); setSelectedProductIds([]) }}>Filter</Button>
+              <Button variant='ghost' onClick={() => { setFilterDraft(emptyProductFilters); setFilters(emptyProductFilters); setPage(1); setSelectedProductIds([]) }}>Clear</Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent>
           <div className='overflow-x-auto'>
-            <Table>
-              <TableHeader><TableRow><TableHead>Product</TableHead><TableHead>SKU / Barcode</TableHead><TableHead>Category</TableHead><TableHead>Price</TableHead><TableHead>Stock</TableHead><TableHead>Tax rates</TableHead><TableHead>Status</TableHead><TableHead className='text-right'>Actions</TableHead></TableRow></TableHeader>
+            <Table className='min-w-[1450px]'>
+              <TableHeader><TableRow>
+                <TableHead className='w-10'><Checkbox aria-label='Select all products on this page' checked={products.length > 0 && selectedProductIds.length === products.length} onCheckedChange={checked => setSelectedProductIds(checked === true ? products.map(product => product.id) : [])} /></TableHead>
+                <TableHead>Product</TableHead><TableHead>SKU</TableHead><TableHead>GTIN, UPC, EAN or ISBN</TableHead><TableHead>Stock</TableHead><TableHead>Price</TableHead><TableHead>Categories</TableHead><TableHead>Tags</TableHead><TableHead>Featured</TableHead><TableHead>Product brands</TableHead><TableHead>Date</TableHead><TableHead>Views: 30 days</TableHead><TableHead className='text-right'>Actions</TableHead>
+              </TableRow></TableHeader>
               <TableBody>
-                {loading ? Array.from({ length: 5 }, (_, row) => <TableRow key={row}>{Array.from({ length: 8 }, (_, col) => <TableCell key={col}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>) :
+                {loading ? Array.from({ length: 5 }, (_, row) => <TableRow key={row}>{Array.from({ length: 13 }, (_, col) => <TableCell key={col}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>) :
                   products.map(product => {
                     const low = product.is_active && Number(product.stock) <= Number(product.reorder_level)
+                    const stockStatus = product.stock_status ?? (Number(product.stock) > 0 ? 'instock' : 'outofstock')
 
                     return <TableRow key={product.id}>
-                      <TableCell><div className='flex flex-col gap-1'><span className='font-medium'>{product.name}</span><span className='text-xs text-muted-foreground'>{product.unit}{product.expiry_date ? ` · Exp ${product.expiry_date}` : ''}</span></div></TableCell>
-                      <TableCell><div className='flex flex-col gap-1'><span>{product.sku}</span><span className='text-xs text-muted-foreground'>{product.barcode || 'No barcode'}</span></div></TableCell>
-                      <TableCell>{product.categories?.length ? product.categories.map(category => category.name).join(', ') : product.primary_category?.name || product.category || 'Uncategorized'}</TableCell>
-                      <TableCell>{money(product.price)}</TableCell>
-                      <TableCell><div className='flex flex-col gap-1'><span>{product.stock} {product.unit}</span><span className='text-xs text-muted-foreground'>Reorder at {product.reorder_level}</span>{low && <Badge variant='outline'>Reorder</Badge>}</div></TableCell>
-                      <TableCell><div className='flex flex-wrap gap-1'>{product.tax_rates?.length ? product.tax_rates.map(tax => <Badge key={tax.id} variant='secondary'>{tax.code}</Badge>) : <span className='text-xs text-muted-foreground'>No tax</span>}</div></TableCell>
-                      <TableCell><Badge variant={product.is_active ? 'default' : 'outline'}>{product.is_active ? 'Active' : 'Inactive'}</Badge></TableCell>
+                      <TableCell><Checkbox aria-label={`Select ${product.name}`} checked={selectedProductIds.includes(product.id)} onCheckedChange={checked => setSelectedProductIds(current => checked === true ? [...new Set([...current, product.id])] : current.filter(id => id !== product.id))} /></TableCell>
+                      <TableCell><div className='flex min-w-52 items-center gap-3'><ProductImage name={product.name} src={product.media?.find(media => media.media_type === 'image')?.url} alt={product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-11 rounded-md' iconClassName='size-5' /><div className='flex min-w-0 flex-col gap-1'><span className='font-medium'>{product.name}</span><span className='text-xs text-muted-foreground'>{product.product_type ?? 'simple'}{product.expiry_date ? ` · Exp ${product.expiry_date}` : ''}</span></div></div></TableCell>
+                      <TableCell>{product.sku || '—'}</TableCell>
+                      <TableCell>{product.barcode || '—'}</TableCell>
+                      <TableCell><div className='flex flex-col gap-1'><span className={stockStatus === 'instock' ? 'font-medium text-emerald-700 dark:text-emerald-400' : stockStatus === 'outofstock' ? 'font-medium text-destructive' : 'font-medium text-amber-700 dark:text-amber-400'}>{stockStatus === 'instock' ? 'In stock' : stockStatus === 'outofstock' ? 'Out of stock' : 'On backorder'}</span><span className='text-xs text-muted-foreground'>{product.stock} {product.unit}{low ? ' · Reorder' : ''}</span></div></TableCell>
+                      <TableCell className='whitespace-nowrap'>{money(product.price)}</TableCell>
+                      <TableCell className='max-w-48 whitespace-normal text-sm'>{product.categories?.length ? product.categories.map(category => category.name).join(', ') : product.primary_category?.name || product.category || '—'}</TableCell>
+                      <TableCell className='max-w-56 whitespace-normal text-sm'>{product.tags?.length ? product.tags.map(tag => tag.name).join(', ') : '—'}</TableCell>
+                      <TableCell><Button type='button' variant='ghost' size='icon-sm' aria-label={`${product.is_featured ? 'Remove from' : 'Add to'} featured products: ${product.name}`} onClick={() => void toggleFeatured(product)}><Star className={product.is_featured ? 'fill-amber-400 text-amber-500' : 'text-muted-foreground'} /></Button></TableCell>
+                      <TableCell>{product.brand?.name || '—'}</TableCell>
+                      <TableCell><div className='flex flex-col gap-1 text-xs'><span className='font-medium'>{product.status === 'draft' ? 'Draft' : product.status === 'pending' ? 'Pending' : product.status === 'private' ? 'Private' : product.is_active ? 'Published' : 'Inactive'}</span><span className='text-muted-foreground'>{formatProductDate(product.created_at)}</span></div></TableCell>
+                      <TableCell><span className='inline-flex items-center gap-1 text-muted-foreground' title='Product page view tracking is not available yet'><Eye className='size-3.5' />—</span></TableCell>
                       <TableCell><div className='flex justify-end gap-1'>
                         <Button variant='ghost' size='icon' aria-label={`Edit ${product.name}`} onClick={() => startEdit(product)}><Pencil /></Button>
                         <Button variant='ghost' size='icon' aria-label={`Manage variants for ${product.name}`} onClick={() => void showVariants(product)}><Tags /></Button>
@@ -466,17 +671,35 @@ const CatalogPage = () => {
                       </div></TableCell>
                     </TableRow>
                   })}
-                {!loading && products.length === 0 && <TableRow><TableCell colSpan={8} className='py-12 text-center text-muted-foreground'>{query ? 'No products match this search.' : 'No products have been added yet.'}</TableCell></TableRow>}
+                {!loading && products.length === 0 && <TableRow><TableCell colSpan={13} className='py-12 text-center text-muted-foreground'>{query ? 'No products match this search.' : 'No products have been added yet.'}</TableCell></TableRow>}
               </TableBody>
             </Table>
           </div>
-          <div className='flex items-center justify-between border-t pt-4'><p className='text-sm text-muted-foreground'>{total} products · Page {page} of {lastPage}</p><div className='flex gap-2'><Button size='sm' variant='outline' disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>Previous</Button><Button size='sm' variant='outline' disabled={page >= lastPage || loading} onClick={() => setPage(page + 1)}>Next</Button></div></div>
+          <div className='flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between'>
+            <div className='flex flex-wrap items-center gap-2'>
+              <p className='text-sm text-muted-foreground'>{selectedProductIds.length ? `${selectedProductIds.length} selected · ` : ''}{total} products · Page {page} of {lastPage}</p>
+              {selectedProductIds.length > 0 && <>
+                <Select value={bulkAction || 'none'} onValueChange={value => setBulkAction(value === 'none' || !value ? '' : value as ProductBulkAction)}>
+                  <SelectTrigger aria-label='Bulk actions' className='w-40'><SelectValue placeholder='Bulk actions' /></SelectTrigger>
+                  <SelectContent><SelectGroup><SelectItem value='none'>Bulk actions</SelectItem><SelectItem value='activate'>Activate</SelectItem><SelectItem value='deactivate'>Deactivate</SelectItem><SelectItem value='feature'>Feature</SelectItem><SelectItem value='unfeature'>Remove featured</SelectItem></SelectGroup></SelectContent>
+                </Select>
+                <Button size='sm' variant='outline' onClick={() => void applyBulkAction()} disabled={!bulkAction || applyingBulkAction}>{applyingBulkAction ? <LoaderCircle className='animate-spin' data-icon='inline-start' /> : null}Apply</Button>
+              </>}
+            </div>
+            <div className='flex gap-2'><Button size='sm' variant='outline' disabled={page <= 1 || loading} onClick={() => { setSelectedProductIds([]); setPage(page - 1) }}>Previous</Button><Button size='sm' variant='outline' disabled={page >= lastPage || loading} onClick={() => { setSelectedProductIds([]); setPage(page + 1) }}>Next</Button></div>
+          </div>
         </CardContent>
       </Card>
+      </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-2xl'>
-          <DialogHeader><DialogTitle>{editing ? 'Edit product' : 'Add a product'}</DialogTitle><DialogDescription>Use the names and units your team recognizes at checkout.</DialogDescription></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>{editing ? 'Edit product' : 'Add a product'}</DialogTitle>
+            <DialogDescription>
+              Use the names and units your team recognizes at checkout.
+            </DialogDescription>
+          </DialogHeader>
           <form onSubmit={event => void saveProduct(event)}>
             <FieldGroup className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
               <TextField id='product-name' label='Product name' required value={draft.name} onChange={name => setDraft({ ...draft, name })} />
@@ -513,7 +736,56 @@ const CatalogPage = () => {
               <Input id='product-images' type='file' accept='image/jpeg,image/png,image/webp,image/avif' multiple onChange={event => setImageFiles(Array.from(event.currentTarget.files ?? []))} />
               <FieldDescription>Upload up to 10 JPEG, PNG, WebP or AVIF images. Maximum 10 MB per image.</FieldDescription>
             </Field>
-            {productMedia.length > 0 && <div className='mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4'>{productMedia.map(media => <div key={media.id} className='relative overflow-hidden rounded-md border'><img src={media.url} alt={media.alt_text ?? 'Product'} className='aspect-square w-full object-cover' /><Button type='button' variant='secondary' size='icon' aria-label='Remove image' className='absolute top-2 right-2' onClick={() => void removeProductMedia(media)}><Trash2 /></Button></div>)}</div>}
+            <div className='mt-4 rounded-lg border bg-muted/20 p-4'>
+              <div className='flex flex-wrap items-start justify-between gap-3'>
+                <div>
+                  <p className='flex items-center gap-2 text-sm font-medium'><Sparkles className='size-4 text-primary' /> Create an image draft with Gemini</p>
+                  <p className='mt-1 text-xs text-muted-foreground'>Review generated artwork before saving it to this product.</p>
+                </div>
+                <Button type='button' variant='outline' onClick={() => void generateImageDraft()} disabled={!editing || generatingImage || savingGeneratedImage}>
+                  {generatingImage ? <LoaderCircle className='animate-spin' data-icon='inline-start' /> : <Sparkles data-icon='inline-start' />}
+                  {generatingImage ? 'Generating…' : 'Generate draft'}
+                </Button>
+              </div>
+              {editing ? (
+                <div className='mt-3 flex flex-col gap-3'>
+                  <Textarea
+                    value={imageBrief}
+                    onChange={event => setImageBrief(event.target.value)}
+                    maxLength={400}
+                    rows={2}
+                    placeholder='Optional direction, e.g. neutral background with soft natural light'
+                    aria-label='Optional product image direction'
+                    disabled={generatingImage}
+                  />
+                  {generatedImage && (
+                    <div className='flex flex-col gap-3 rounded-md border bg-background p-3 sm:flex-row sm:items-center'>
+                      <img
+                        src={`data:${generatedImage.mime_type};base64,${generatedImage.data}`}
+                        alt={`AI-generated draft for ${editing.name}`}
+                        className='aspect-square w-36 rounded-md border object-cover'
+                      />
+                      <div className='flex flex-col gap-2'>
+                        <p className='text-sm font-medium'>Draft generated — not saved or published yet</p>
+                        <p className='text-xs text-muted-foreground'>Check packaging, logos, and product details; AI images may be inaccurate.</p>
+                        <div className='flex flex-wrap gap-2'>
+                          <Button type='button' onClick={() => void saveGeneratedImageDraft()} disabled={savingGeneratedImage}>
+                            {savingGeneratedImage && <LoaderCircle className='animate-spin' data-icon='inline-start' />}
+                            {savingGeneratedImage ? 'Saving…' : 'Save image to product'}
+                          </Button>
+                          <Button type='button' variant='outline' onClick={() => setGeneratedImage(null)} disabled={savingGeneratedImage}>Discard</Button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className='mt-3 text-xs text-muted-foreground'>Save the product first, then edit it to create an AI image draft.</p>
+              )}
+            </div>
+            {productMedia.length > 0
+              ? <div className='mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4'>{productMedia.map(media => <div key={media.id} className='relative'><ProductImage name={draft.name || 'Product'} src={media.url} alt={media.alt_text} className='w-full' iconClassName='size-10' /><Button type='button' variant='secondary' size='icon' aria-label='Remove image' className='absolute top-2 right-2' onClick={() => void removeProductMedia(media)}><Trash2 /></Button></div>)}</div>
+              : <div className='mt-3 flex items-center gap-3 rounded-md border p-3'><ProductImage name={draft.name || 'New product'} className='size-16' iconClassName='size-7' /><p className='text-sm text-muted-foreground'>A product image will appear here after you upload one.</p></div>}
             {imageFiles.length > 0 && <p className='mt-2 text-sm text-muted-foreground'>{imageFiles.length} new image{imageFiles.length === 1 ? '' : 's'} selected</p>}
             <FieldSet className='mt-5'><FieldLegend>Tax treatment</FieldLegend><FieldDescription>Select only rates that apply to this product. Edit tax rates in Settings.</FieldDescription>
               <FieldGroup className='mt-3 grid gap-2 sm:grid-cols-2'>
@@ -523,6 +795,55 @@ const CatalogPage = () => {
             </FieldSet>
             <DialogFooter className='mt-6'><Button type='button' variant='outline' onClick={() => setDialogOpen(false)}>Cancel</Button><Button type='submit' disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Create product'}</Button></DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <BulkProductImageUpload
+        open={bulkImagesOpen}
+        onOpenChange={setBulkImagesOpen}
+        onComplete={() => setRefresh(current => current + 1)}
+      />
+
+      <Dialog
+        open={bulkTaxDialogOpen}
+        onOpenChange={open => {
+          if (!bulkTaxSaving) setBulkTaxDialogOpen(open)
+        }}
+      >
+        <DialogContent className='max-h-[85vh] overflow-y-auto'>
+          <DialogHeader>
+            <DialogTitle>Add tax rates to all products</DialogTitle>
+            <DialogDescription>
+              Add the selected rates to every product in the catalog, including inactive products. Existing tax rates will be kept.
+            </DialogDescription>
+          </DialogHeader>
+          <FieldSet>
+            <FieldLegend>Tax rates</FieldLegend>
+            <FieldDescription>Only apply rates that are appropriate for every product in your catalog.</FieldDescription>
+            <FieldGroup className='mt-3 grid gap-2'>
+              {activeTaxes.map(tax => (
+                <label key={tax.id} className='flex items-center gap-2 rounded-md border p-3 text-sm'>
+                  <Checkbox
+                    checked={bulkTaxRateIds.includes(tax.id)}
+                    onCheckedChange={checked => setBulkTaxRateIds(current =>
+                      checked === true
+                        ? [...current, tax.id]
+                        : current.filter(id => id !== tax.id)
+                    )}
+                  />
+                  <span>{tax.name} ({tax.rate}%)</span>
+                </label>
+              ))}
+              {!activeTaxes.length && <p className='text-sm text-muted-foreground'>No active tax rates are configured. Add rates in Settings first.</p>}
+            </FieldGroup>
+          </FieldSet>
+          <DialogFooter>
+            <Button type='button' variant='outline' onClick={() => setBulkTaxDialogOpen(false)} disabled={bulkTaxSaving}>Cancel</Button>
+            <Button type='button' onClick={() => void applyBulkTaxRates()} disabled={!bulkTaxRateIds.length || bulkTaxSaving}>
+              {bulkTaxSaving && <LoaderCircle className='animate-spin' data-icon='inline-start' />}
+              {bulkTaxSaving ? 'Applying…' : 'Add to all products'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

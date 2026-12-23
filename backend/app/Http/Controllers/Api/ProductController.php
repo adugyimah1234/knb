@@ -16,7 +16,13 @@ class ProductController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $request->validate(['per_page' => ['sometimes', 'integer', 'min:1', 'max:100']]);
+        $request->validate([
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'category_id' => ['sometimes', 'integer', 'exists:categories,id'],
+            'brand_id' => ['sometimes', 'integer', 'exists:brands,id'],
+            'product_type' => ['sometimes', Rule::in(['simple', 'variable', 'grouped', 'external'])],
+            'stock_status' => ['sometimes', Rule::in(['instock', 'outofstock', 'onbackorder'])],
+        ]);
 
         $products = Product::query()
             ->with([
@@ -43,10 +49,35 @@ class ProductController extends Controller
                     ->orWhereHas('categories', fn ($categories) => $categories->whereKey($request->integer('category_id')));
             }))
             ->when($request->filled('tag_id'), fn ($query) => $query->whereHas('tags', fn ($tags) => $tags->whereKey($request->integer('tag_id'))))
+            ->when($request->filled('product_type'), fn ($query) => $query->where('product_type', $request->string('product_type')))
+            ->when($request->filled('stock_status'), fn ($query) => $query->where('stock_status', $request->string('stock_status')))
             ->orderBy('name')
             ->paginate(min($request->integer('per_page', 25), 100));
 
         return response()->json(['data' => $products]);
+    }
+
+    public function bulkAddTaxRates(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'tax_rate_ids' => ['required', 'array', 'min:1', 'max:10'],
+            'tax_rate_ids.*' => ['required', 'integer', 'distinct', 'exists:tax_rates,id'],
+        ]);
+        $productCount = 0;
+
+        DB::transaction(function () use ($data, &$productCount) {
+            Product::query()
+                ->select(['id', 'sku', 'updated_at'])
+                ->chunkById(500, function ($products) use ($data, &$productCount) {
+                    foreach ($products as $product) {
+                        $product->taxRates()->syncWithoutDetaching($data['tax_rate_ids']);
+                        app(ChannelWebhookService::class)->productUpdated($product);
+                        $productCount++;
+                    }
+                });
+        });
+
+        return response()->json(['data' => ['products_count' => $productCount]]);
     }
 
     public function store(Request $request): JsonResponse
@@ -170,6 +201,7 @@ class ProductController extends Controller
             'reorder_level' => ['sometimes', 'numeric', 'min:0', 'decimal:0,3'],
             'expiry_date' => ['sometimes', 'nullable', 'date'],
             'is_active' => ['sometimes', 'boolean'],
+            'is_featured' => ['sometimes', 'boolean'],
             'tax_rate_ids' => ['sometimes', 'array', 'max:10'],
             'tax_rate_ids.*' => ['required', 'integer', 'distinct', 'exists:tax_rates,id'],
         ]);

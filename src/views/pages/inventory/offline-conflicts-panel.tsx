@@ -8,6 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import ProductImage from '@/components/product-image'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -153,10 +154,21 @@ const OfflineConflictsPanel = ({ onError }: Props) => {
                     <p className='text-muted-foreground text-xs'>{conflict.sale?.client_completed_at?.slice(0, 10) ?? 'Date unavailable'}</p>
                   </TableCell>
                   <TableCell>
-                    <p>{conflict.product?.name ?? `Product ${conflict.product_id}`}</p>
-                    <p className='text-muted-foreground text-xs'>
-                      {conflict.variant?.sku ?? conflict.product?.sku ?? ''}
-                    </p>
+                    <div className='flex items-center gap-3'>
+                      <ProductImage
+                        name={conflict.product?.name ?? `Product ${conflict.product_id}`}
+                        src={conflict.product?.media?.find(media => media.media_type === 'image')?.url}
+                        alt={conflict.product?.media?.find(media => media.media_type === 'image')?.alt_text}
+                        className='size-10 rounded'
+                        iconClassName='size-5'
+                      />
+                      <div>
+                        <p>{conflict.product?.name ?? `Product ${conflict.product_id}`}</p>
+                        <p className='text-muted-foreground text-xs'>
+                          {conflict.variant?.sku ?? conflict.product?.sku ?? ''}
+                        </p>
+                      </div>
+                    </div>
                   </TableCell>
                   <TableCell>{conflict.location?.name ?? `Location ${conflict.store_location_id}`}</TableCell>
                   <TableCell className='text-right font-mono tabular-nums'>{quantity(conflict.quantity_sold)}</TableCell>

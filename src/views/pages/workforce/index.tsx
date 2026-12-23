@@ -380,16 +380,16 @@ const WorkforcePage = () => {
       </header>
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
+        <TabsList data-tour='workforce-tabs'>
           {visibleTabs.map(({ value, label, icon: Icon }) => (
-            <TabsTrigger key={value} value={value}><Icon data-icon='inline-start' />{label}</TabsTrigger>
+            <TabsTrigger key={value} value={value} data-tour={value === 'schedule' ? 'workforce-schedule-tab' : value === 'attendance' ? 'workforce-attendance-tab' : undefined}><Icon data-icon='inline-start' />{label}</TabsTrigger>
           ))}
         </TabsList>
 
         {canViewTeam && (
           <TabsContent value='team'>
             {teamError && <Alert variant='destructive'><AlertTitle>Employee directory unavailable</AlertTitle><AlertDescription>{teamError}</AlertDescription></Alert>}
-            <Card>
+            <Card data-tour='workforce-team'>
               <CardHeader className='gap-4 sm:flex-row sm:items-center sm:justify-between'>
                 <div><CardTitle>Employee directory</CardTitle><CardDescription>Employee records are linked to staff login and access profiles.</CardDescription></div>
                 {canManageStaff && <Button variant='outline' render={<Link href='/settings' />} nativeButton={false}><UserRound data-icon='inline-start' />Manage staff profiles</Button>}
@@ -423,7 +423,7 @@ const WorkforcePage = () => {
           <div className='flex flex-col gap-4'>
             {scheduleError && <Alert variant='destructive'><AlertTitle>Schedule unavailable</AlertTitle><AlertDescription>{scheduleError}</AlertDescription></Alert>}
             {shiftError && <Alert variant='destructive'><AlertTitle>Shift definitions unavailable</AlertTitle><AlertDescription>{shiftError}</AlertDescription></Alert>}
-            <Card>
+            <Card data-tour='workforce-schedule'>
               <CardHeader className='flex-row flex-wrap items-center justify-between gap-4'>
                 <div><CardTitle>{canManageShifts ? 'Shift schedule' : 'Your schedule'}</CardTitle><CardDescription>{displayDate(range.from)} – {displayDate(range.to)}</CardDescription></div>
                 <div className='flex flex-wrap gap-2'>
@@ -485,7 +485,7 @@ const WorkforcePage = () => {
 
         <TabsContent value='attendance'>
           <div className='grid gap-4 xl:grid-cols-[minmax(280px,0.7fr)_minmax(0,1.3fr)]'>
-            <Card className='h-fit'>
+            <Card className='h-fit' data-tour='workforce-attendance'>
               <CardHeader><CardTitle className='flex items-center gap-2'><Clock3 />{canViewTeam ? 'Your time clock' : 'Time clock'}</CardTitle><CardDescription>Record your attendance for the current workday.</CardDescription></CardHeader>
               <CardContent className='flex flex-col gap-4'>
                 {openAttendance ? (

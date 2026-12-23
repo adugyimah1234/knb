@@ -30,6 +30,8 @@ import { useRouter } from 'next/navigation'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import ProductImage from '@/components/product-image'
+import { useBranding } from '@/components/shared/BrandingProvider'
 import {
   Card,
   CardAction,
@@ -183,6 +185,7 @@ const isConnectivityError = (error: unknown) =>
 
 const PosPage = () => {
   const router = useRouter()
+  const { settings: branding } = useBranding()
   const searchRef = useRef<HTMLInputElement>(null)
   const [bootstrap, setBootstrap] = useState<PosBootstrapData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -197,6 +200,9 @@ const PosPage = () => {
   const [currencyCode, setCurrencyCode] = useState('')
   const [query, setQuery] = useState('')
   const [customerQuery, setCustomerQuery] = useState('')
+  const [walkInDetailsOpen, setWalkInDetailsOpen] = useState(false)
+  const [walkInName, setWalkInName] = useState('')
+  const [walkInPhone, setWalkInPhone] = useState('')
   const [customerResults, setCustomerResults] = useState<CustomerRecord[]>([])
   const [customerError, setCustomerError] = useState<string | null>(null)
   const [customer, setCustomer] = useState<CustomerRecord | null>(null)
@@ -304,6 +310,11 @@ const PosPage = () => {
   const balanceDueBaseCents = Math.max(0, totalBaseCents - redemptionBaseCents)
 
   const canCheckout = cart.length > 0 && (!isCashier || shift?.status === 'open')
+
+  const walkInCustomerDetails = !customer && walkInDetailsOpen ? {
+    ...(walkInName.trim() ? { customer_name: walkInName.trim() } : {}),
+    ...(walkInPhone.trim() ? { customer_phone: walkInPhone.trim() } : {}),
+  } : {}
 
   const selectPosCustomer = async (nextCustomer: CustomerRecord | null) => {
     const requestId = ++loyaltyRequest.current
@@ -675,7 +686,7 @@ const PosPage = () => {
           customer_id: customer.id,
           customer_name: customer.name,
           ...(customer.phone ? { customer_phone: customer.phone } : {}),
-        } : {}),
+        } : walkInCustomerDetails),
         ...(pointsValue > 0 ? { points_to_redeem: pointsToRedeem } : {}),
         ...(activeHold ? { pos_hold_id: activeHold.id } : {
           items: cart.map(line => ({
@@ -702,6 +713,9 @@ const PosPage = () => {
       setActiveHold(null)
       void selectPosCustomer(null)
       setCustomerQuery('')
+      setWalkInDetailsOpen(false)
+      setWalkInName('')
+      setWalkInPhone('')
       setQuery('')
       setNotice(null)
 
@@ -752,7 +766,7 @@ const PosPage = () => {
                 ...(customer.phone ? { customer_phone: customer.phone } : {}),
                 ...(customer.email ? { customer_email: customer.email } : {})
               }
-            : {}),
+            : walkInCustomerDetails),
           currency: 'GHS',
           payments: validPayments.map(payment => ({
             method: payment.method,
@@ -776,6 +790,9 @@ const PosPage = () => {
           setActiveHold(null)
           void selectPosCustomer(null)
           setCustomerQuery('')
+          setWalkInDetailsOpen(false)
+          setWalkInName('')
+          setWalkInPhone('')
           setQuery('')
           setNotice('Sale stored on this device. It is not in the server ledger until synchronization succeeds.')
           setIsOnline(false)
@@ -840,6 +857,9 @@ const PosPage = () => {
       setCart([])
       void selectPosCustomer(null)
       setCustomerQuery('')
+      setWalkInDetailsOpen(false)
+      setWalkInName('')
+      setWalkInPhone('')
       setActiveHold(null)
       setNotice(`Sale held as ${hold.hold_number}.`)
       await refreshLists()
@@ -871,6 +891,9 @@ const PosPage = () => {
     setCurrencyCode(hold.currency)
     void selectPosCustomer(hold.customer ?? null)
     setCustomerQuery('')
+    setWalkInDetailsOpen(false)
+    setWalkInName('')
+    setWalkInPhone('')
     setQuery('')
     setIsHoldsOpen(false)
     setNotice(`Resumed ${hold.hold_number}. Checkout will revalidate current prices, tax, and stock.`)
@@ -1000,7 +1023,7 @@ const PosPage = () => {
             <span className='size-2 rounded-full bg-primary' />
             {bootstrap.location.name} <span aria-hidden='true'>/</span> Register
           </div>
-          <h1 className='font-heading text-3xl font-semibold tracking-tight'>Point of sale</h1>
+          <h1 className='font-heading text-3xl font-semibold tracking-tight' data-tour='pos-heading'>Point of sale</h1>
           <p className='mt-1 text-sm text-muted-foreground'>Scan or search products, build a basket, and take payment.</p>
         </div>
         <div className='flex flex-wrap items-center gap-2'>
@@ -1118,6 +1141,7 @@ const PosPage = () => {
                   <Search aria-hidden='true' />
                 </InputGroupAddon>
                 <InputGroupInput
+                  data-tour='pos-product-search'
                   ref={searchRef}
                   autoFocus
                   value={query}
@@ -1170,23 +1194,26 @@ const PosPage = () => {
                         disabled={activeHold !== null || available <= 0}
                         onClick={() => addToCart(item)}
                       >
-                        <div className='flex min-h-28 w-full flex-col justify-between gap-3 p-3'>
-                          <div className='flex items-start justify-between gap-2'>
-                            <span className='line-clamp-2 text-sm font-medium leading-snug'>{itemName(item)}</span>
-                            {quantityInCart > 0 && <Badge variant='secondary'>{quantityInCart}</Badge>}
-                          </div>
-                          <div className='flex items-end justify-between gap-2'>
-                            <div className='min-w-0'>
-                              <p className='font-mono text-sm font-semibold tabular-nums'>
-                                {formatMoney(itemPrice(item, currencyCode), currencyCode)}
-                              </p>
-                              <p className='truncate text-xs text-muted-foreground'>
-                                {item.variant?.sku ?? item.product.sku}
-                              </p>
+                        <div className='flex min-h-28 w-full items-stretch gap-3 p-2.5'>
+                          <ProductImage name={itemName(item)} src={item.product.image?.url} alt={item.product.image?.alt_text} className='size-20 rounded-md' iconClassName='size-8' />
+                          <div className='flex min-w-0 flex-1 flex-col justify-between gap-2 py-0.5'>
+                            <div className='flex items-start justify-between gap-2'>
+                              <span className='line-clamp-2 text-sm font-medium leading-snug'>{itemName(item)}</span>
+                              {quantityInCart > 0 && <Badge variant='secondary'>{quantityInCart}</Badge>}
                             </div>
-                            <Badge variant={available > 0 ? 'outline' : 'destructive'}>
-                              {available > 0 ? `${available} ${item.product.unit}` : 'Out of stock'}
-                            </Badge>
+                            <div className='flex items-end justify-between gap-2'>
+                              <div className='min-w-0'>
+                                <p className='font-mono text-sm font-semibold tabular-nums'>
+                                  {formatMoney(itemPrice(item, currencyCode), currencyCode)}
+                                </p>
+                                <p className='truncate text-xs text-muted-foreground'>
+                                  {item.variant?.sku ?? item.product.sku}
+                                </p>
+                              </div>
+                              <Badge variant={available > 0 ? 'outline' : 'destructive'}>
+                                {available > 0 ? `${available} ${item.product.unit}` : 'Out of stock'}
+                              </Badge>
+                            </div>
                           </div>
                         </div>
                       </Button>
@@ -1204,7 +1231,7 @@ const PosPage = () => {
           </CardContent>
         </Card>
 
-        <Card className='min-w-0'>
+        <Card className='min-w-0' data-tour='pos-current-sale'>
           <CardHeader>
             <CardTitle className='flex items-center gap-2'>
               <ShoppingCart className='text-primary' />
@@ -1221,10 +1248,10 @@ const PosPage = () => {
             </CardAction>
           </CardHeader>
           <CardContent className='flex h-full flex-col gap-4'>
-            <div className='flex flex-col gap-2'>
+            <div className='flex flex-col gap-2' data-tour='pos-customer'>
               <div className='flex items-center gap-2 text-sm font-medium'>
                 <UserRound className='text-muted-foreground' />
-                Customer
+                Customer <span className='font-normal text-muted-foreground'>(optional)</span>
               </div>
               {customer ? (
                 <div className='flex items-center justify-between gap-2 rounded-md border p-2.5'>
@@ -1262,6 +1289,9 @@ const PosPage = () => {
                       onClick={() => {
                         void selectPosCustomer(result)
                         setCustomerQuery('')
+                        setWalkInDetailsOpen(false)
+                        setWalkInName('')
+                        setWalkInPhone('')
                       }}
                     >
                       <span className='flex min-w-0 flex-col items-start'>
@@ -1270,6 +1300,59 @@ const PosPage = () => {
                       </span>
                     </Button>
                   ))}
+                </div>
+              )}
+              {!customer && (
+                <div className='flex flex-col gap-2'>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='sm'
+                    className='w-fit px-2'
+                    aria-expanded={walkInDetailsOpen}
+                    disabled={Boolean(activeHold)}
+                    onClick={() => {
+                      if (walkInDetailsOpen) {
+                        setWalkInName('')
+                        setWalkInPhone('')
+                      }
+
+                      setWalkInDetailsOpen(open => !open)
+                    }}
+                  >
+                    {walkInDetailsOpen ? <X data-icon='inline-start' /> : <UserRound data-icon='inline-start' />}
+                    {walkInDetailsOpen ? 'Remove walk-in details' : 'Add walk-in details'}
+                  </Button>
+                  {walkInDetailsOpen && (
+                    <div className='flex flex-col gap-3 rounded-lg border bg-muted/20 p-3'>
+                      <p className='text-xs leading-5 text-muted-foreground'>
+                        Optional. These details are saved only with this sale; they do not create or link a website customer account.
+                      </p>
+                      <label className='flex flex-col gap-1.5 text-sm'>
+                        <span className='font-medium'>Customer name</span>
+                        <Input
+                          autoComplete='off'
+                          maxLength={255}
+                          value={walkInName}
+                          onChange={event => setWalkInName(event.target.value)}
+                          placeholder='Name for this receipt'
+                          disabled={Boolean(activeHold)}
+                        />
+                      </label>
+                      <label className='flex flex-col gap-1.5 text-sm'>
+                        <span className='font-medium'>Phone number</span>
+                        <Input
+                          type='tel'
+                          autoComplete='off'
+                          maxLength={32}
+                          value={walkInPhone}
+                          onChange={event => setWalkInPhone(event.target.value)}
+                          placeholder='Optional contact number'
+                          disabled={Boolean(activeHold)}
+                        />
+                      </label>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1283,11 +1366,14 @@ const PosPage = () => {
                     {pricedLines.map(({ line, unitPrice, subtotalCents: lineSubtotal, taxCents: lineTax }) => (
                       <div key={line.item.key} className='flex flex-col gap-2 rounded-lg border p-3'>
                         <div className='flex items-start justify-between gap-3'>
-                          <div className='min-w-0 flex-1'>
-                            <p className='line-clamp-2 text-sm font-medium'>{itemName(line.item)}</p>
-                            <p className='mt-0.5 text-xs text-muted-foreground'>
-                              {formatMoney(unitPrice, currencyCode)} / {line.item.product.unit}
-                            </p>
+                          <div className='flex min-w-0 flex-1 items-center gap-2.5'>
+                            <ProductImage name={itemName(line.item)} src={line.item.product.image?.url} alt={line.item.product.image?.alt_text} className='size-11 rounded' iconClassName='size-5' />
+                            <div className='min-w-0'>
+                              <p className='line-clamp-2 text-sm font-medium'>{itemName(line.item)}</p>
+                              <p className='mt-0.5 text-xs text-muted-foreground'>
+                                {formatMoney(unitPrice, currencyCode)} / {line.item.product.unit}
+                              </p>
+                            </div>
                           </div>
                           <Button
                             variant='ghost'
@@ -1385,7 +1471,7 @@ const PosPage = () => {
                 {isWorking ? <LoaderCircle className='animate-spin' data-icon='inline-start' /> : <Pause data-icon='inline-start' />}
                 Hold sale
               </Button>
-              <Button disabled={!canCheckout || isWorking} onClick={beginCheckout}>
+              <Button data-tour='pos-checkout' disabled={!canCheckout || isWorking} onClick={beginCheckout}>
                 <CreditCard data-icon='inline-start' />
                 Checkout
               </Button>
@@ -1400,17 +1486,38 @@ const PosPage = () => {
       </div>
 
       {sale && (
-        <div id='pos-print-receipt' className='hidden text-sm print:block'>
+        <div id='pos-print-receipt' className='hidden text-sm print:block' style={{ width: branding.receipt_paper_width }}>
           <div className='text-center'>
-            <p className='text-lg font-semibold'>KNB Marketplace</p>
-            <p className='text-xs'>Sales receipt</p>
+            {branding.receipt_show_logo && branding.logo_url && (
+              <img src={branding.logo_url} alt='' className='mx-auto mb-2 max-h-16 max-w-full object-contain' />
+            )}
+            <p className='text-lg font-semibold'>{branding.business_name}</p>
+            {branding.legal_name && <p className='text-xs'>{branding.legal_name}</p>}
+            <p className='text-xs'>{branding.receipt_heading}</p>
+            {branding.receipt_show_business_contact && (
+              <div className='mt-1 text-xs'>
+                {branding.business_address && <p>{branding.business_address}</p>}
+                {[branding.business_city, branding.business_region, branding.business_country].filter(Boolean).length > 0 && (
+                  <p>{[branding.business_city, branding.business_region, branding.business_country].filter(Boolean).join(', ')}</p>
+                )}
+                {branding.business_phone && <p>{branding.business_phone}</p>}
+                {branding.business_email && <p>{branding.business_email}</p>}
+                {branding.business_website && <p>{branding.business_website}</p>}
+                {branding.business_tax_id && <p>Tax ID: {branding.business_tax_id}</p>}
+              </div>
+            )}
           </div>
           <Separator className='my-3' />
           <div className='flex flex-col gap-1 text-xs'>
             <div className='flex justify-between gap-2'><span>Sale</span><span>{sale.sale_number}</span></div>
             <div className='flex justify-between gap-2'><span>Date</span><span>{new Intl.DateTimeFormat('en-GH', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date())}</span></div>
-            <div className='flex justify-between gap-2'><span>Cashier</span><span>{user?.name ?? 'Staff'}</span></div>
-            <div className='flex justify-between gap-2'><span>Customer</span><span>{sale.customer_name ?? 'Walk-in'}</span></div>
+            {branding.receipt_show_cashier && <div className='flex justify-between gap-2'><span>Cashier</span><span>{user?.name ?? 'Staff'}</span></div>}
+            {branding.receipt_show_customer && (
+              <>
+                <div className='flex justify-between gap-2'><span>Customer</span><span>{sale.customer_name ?? 'Walk-in'}</span></div>
+                {sale.customer_phone && <div className='flex justify-between gap-2'><span>Phone</span><span>{sale.customer_phone}</span></div>}
+              </>
+            )}
           </div>
           <Separator className='my-3' />
           <div className='flex flex-col gap-2'>
@@ -1420,7 +1527,7 @@ const PosPage = () => {
                   <span>{item.product_name} × {item.quantity}</span>
                   <span>{formatMoney(Number(item.line_total), sale.currency)}</span>
                 </div>
-                {item.tax_breakdown.map(tax => (
+                {branding.receipt_show_tax_breakdown && item.tax_breakdown.map(tax => (
                   <div key={`${item.id}-${tax.code}`} className='flex justify-between gap-2 pl-2 text-xs'>
                     <span>{tax.name} ({tax.rate}%)</span>
                     <span>{formatMoney(Number(tax.amount), sale.currency)}</span>
@@ -1436,36 +1543,40 @@ const PosPage = () => {
             <div className='flex justify-between gap-2 font-semibold'><span>Total</span><span>{formatMoney(Number(sale.total), sale.currency)}</span></div>
           </div>
           <Separator className='my-3' />
-          <div className='flex flex-col gap-1 text-xs'>
-            {sale.payments.map((payment, index) => (
-              <div key={`${payment.method}-${index}`} className='flex justify-between gap-2'>
-                <span>{payment.method.replace(/_/g, ' ')}</span>
-                <span>{formatMoney(Number(payment.amount), payment.currency_code)}</span>
-              </div>
-            ))}
-          </div>
-          <p className='mt-4 text-center text-xs'>GRA E-VAT submission is manual until official integration access is provided.</p>
-          <p className='mt-2 text-center text-xs'>Thank you for shopping with us.</p>
+          {branding.receipt_show_payment_details && (
+            <div className='flex flex-col gap-1 text-xs'>
+              {sale.payments.map((payment, index) => (
+                <div key={`${payment.method}-${index}`} className='flex justify-between gap-2'>
+                  <span>{payment.method.replace(/_/g, ' ')}</span>
+                  <span>{formatMoney(Number(payment.amount), payment.currency_code)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {branding.receipt_tax_notice && <p className='mt-4 text-center text-xs'>{branding.receipt_tax_notice}</p>}
+          {branding.receipt_footer && <p className='mt-2 text-center text-xs'>{branding.receipt_footer}</p>}
         </div>
       )}
 
       <Dialog open={isCheckoutOpen} onOpenChange={setIsCheckoutOpen}>
-        <DialogContent>
-          <DialogHeader>
+        <DialogContent className='flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl'>
+          <DialogHeader className='shrink-0 border-b px-5 py-4 pr-12'>
             <DialogTitle>Record payment</DialogTitle>
             <DialogDescription>
               Record one or more tenders. Payment providers are not charged from this screen; verify card or mobile-money payments externally and enter a reference.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={submitCheckout}>
-            <FieldGroup className='gap-4'>
-              <div className='rounded-lg bg-muted/50 p-3'>
-                <div className='text-sm text-muted-foreground'>Amount due</div>
-                <div className='mt-1 font-mono text-2xl font-semibold tabular-nums'>
-                  {formatMoney(totalCents / 100, currencyCode)}
+          <form className='flex min-h-0 flex-col overflow-hidden' onSubmit={submitCheckout}>
+            <FieldGroup className='min-h-0 flex-1 gap-3 overflow-y-auto px-5 py-4 sm:gap-4'>
+              <div className='flex items-center justify-between gap-4 rounded-lg bg-muted/50 p-3'>
+                <div>
+                  <div className='text-sm text-muted-foreground'>Amount due</div>
+                  <div className='mt-1 text-xs text-muted-foreground'>
+                    {customer?.name ?? 'Walk-in customer'} · {bootstrap.location.name}
+                  </div>
                 </div>
-                <div className='mt-1 text-xs text-muted-foreground'>
-                  {customer?.name ?? 'Walk-in customer'} · {bootstrap.location.name}
+                <div className='shrink-0 text-right font-mono text-2xl font-semibold tabular-nums'>
+                  {formatMoney(totalCents / 100, currencyCode)}
                 </div>
               </div>
 
@@ -1506,7 +1617,7 @@ const PosPage = () => {
               )}
 
               {paymentLines.map((payment, index) => (
-                <div key={index} className='flex flex-col gap-3 rounded-lg border p-3'>
+                <div key={index} className='flex flex-col gap-3 rounded-lg border bg-card p-3'>
                   <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_auto] items-end gap-2'>
                     <Field className='flex-1 gap-2'>
                       <FieldLabel htmlFor={`payment-method-${index}`}>Tender {index + 1}</FieldLabel>
@@ -1568,32 +1679,34 @@ const PosPage = () => {
                       </Button>
                     )}
                   </div>
-                  <Field className='gap-2'>
-                    <FieldLabel htmlFor={`payment-amount-${index}`}>Amount ({payment.currencyCode})</FieldLabel>
-                    <Input
-                      id={`payment-amount-${index}`}
-                      type='number'
-                      min='0'
-                      step='0.01'
-                      value={payment.amount}
-                      onChange={event => setPaymentLines(current => current.map((item, lineIndex) =>
-                        lineIndex === index ? { ...item, amount: event.target.value } : item
-                      ))}
-                    />
-                  </Field>
-                  {payment.method !== 'cash' && (
+                  <div className={payment.method !== 'cash' ? 'grid gap-3 sm:grid-cols-2' : undefined}>
                     <Field className='gap-2'>
-                      <FieldLabel htmlFor={`payment-reference-${index}`}>Reference (optional)</FieldLabel>
+                      <FieldLabel htmlFor={`payment-amount-${index}`}>Amount ({payment.currencyCode})</FieldLabel>
                       <Input
-                        id={`payment-reference-${index}`}
-                        value={payment.reference}
+                        id={`payment-amount-${index}`}
+                        type='number'
+                        min='0'
+                        step='0.01'
+                        value={payment.amount}
                         onChange={event => setPaymentLines(current => current.map((item, lineIndex) =>
-                          lineIndex === index ? { ...item, reference: event.target.value } : item
+                          lineIndex === index ? { ...item, amount: event.target.value } : item
                         ))}
-                        placeholder='Provider or terminal reference'
                       />
                     </Field>
-                  )}
+                    {payment.method !== 'cash' && (
+                      <Field className='gap-2'>
+                        <FieldLabel htmlFor={`payment-reference-${index}`}>Reference (optional)</FieldLabel>
+                        <Input
+                          id={`payment-reference-${index}`}
+                          value={payment.reference}
+                          onChange={event => setPaymentLines(current => current.map((item, lineIndex) =>
+                            lineIndex === index ? { ...item, reference: event.target.value } : item
+                          ))}
+                          placeholder='Provider or terminal reference'
+                        />
+                      </Field>
+                    )}
+                  </div>
                 </div>
               ))}
 
@@ -1629,16 +1742,16 @@ const PosPage = () => {
                   <AlertDescription>{checkoutError}</AlertDescription>
                 </Alert>
               )}
-              <DialogFooter>
-                <Button type='button' variant='outline' onClick={() => setIsCheckoutOpen(false)} disabled={isWorking}>
-                  Cancel
-                </Button>
-                <Button type='submit' disabled={isWorking || loyaltyLoading || invalidRedemption || paymentTotalBaseCents !== balanceDueBaseCents}>
-                  {isWorking ? <LoaderCircle className='animate-spin' data-icon='inline-start' /> : <Check data-icon='inline-start' />}
-                  Complete sale
-                </Button>
-              </DialogFooter>
             </FieldGroup>
+            <DialogFooter className='shrink-0 border-t bg-background px-5 py-3'>
+              <Button type='button' variant='outline' onClick={() => setIsCheckoutOpen(false)} disabled={isWorking}>
+                Cancel
+              </Button>
+              <Button type='submit' disabled={isWorking || loyaltyLoading || invalidRedemption || paymentTotalBaseCents !== balanceDueBaseCents}>
+                {isWorking ? <LoaderCircle className='animate-spin' data-icon='inline-start' /> : <Check data-icon='inline-start' />}
+                Complete sale
+              </Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>

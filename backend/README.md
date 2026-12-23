@@ -9,6 +9,77 @@ The API server uses **MySQL**. SQLite is reserved for isolated PHPUnit tests and
 - MySQL 8+
 - `pdo_sqlite` to run the current PHPUnit suite
 
+## Deploy the API to Namecheap cPanel
+
+The dashboard and storefront do not need to be hosted with this API. They need to be publicly reachable and configured to use the API's HTTPS URL.
+
+### Prepare cPanel
+
+1. Create an API subdomain such as `api.example.com`, enable its SSL certificate, and set its document root to the Laravel `public` directory. Keep the Laravel application files, `.env`, `vendor`, and `storage` outside the web document root. Never make the project root or `.env` publicly accessible.
+2. In cPanel, select PHP 8.2 or newer and confirm the CLI PHP version also has `pdo_mysql`, `fileinfo`, `mbstring`, `openssl`, and `xml`. Create a MySQL database and database user, then grant that user all privileges on the new database.
+3. Upload the contents of this `backend` directory to a private directory in your cPanel home directory (for example, `~/apps/retailpro-api`). Do not upload `.env`, `.git`, or local database files. Use cPanel Terminal/SSH to install dependencies from `composer.lock`:
+
+   ```sh
+   cd ~/apps/retailpro-api
+   composer install --no-dev --prefer-dist --optimize-autoloader
+   ```
+
+   If cPanel cannot point the subdomain document root at the private `public` directory, configure a separate web root containing only Laravel's `public` files and point its front controller to the private application directory. Do not solve this by placing the entire Laravel project under `public_html`.
+
+### Configure and migrate
+
+Create `.env` in the private project directory. Set at least:
+
+```dotenv
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://api.example.com
+FRONTEND_URL=https://your-dashboard.example.com
+API_ALLOWED_ORIGINS=https://your-dashboard.example.com,https://your-storefront.example.com
+SANCTUM_STATEFUL_DOMAINS=your-dashboard.example.com,your-storefront.example.com
+DB_CONNECTION=mysql
+DB_HOST=localhost
+DB_PORT=3306
+DB_DATABASE=cpanelprefix_retailpro
+DB_USERNAME=cpanelprefix_dbuser
+DB_PASSWORD=use-a-unique-database-password
+```
+
+Use the exact database host, database name, and username shown in cPanel; shared hosts commonly prefix database names and users. Set `APP_KEY` with `php artisan key:generate` for a new installation. **When moving an existing installation and importing its database, preserve its original `APP_KEY`** so encrypted provider credentials and other encrypted settings remain readable. Do not copy the development `.env` wholesale or expose secrets in source control.
+
+For a new, empty database, configure the initial administrator credentials in `.env` and run:
+
+```sh
+php artisan migrate --force --seed
+```
+
+To move existing data, first back up and import the MySQL database and copy `storage/app/public` (uploads) to the new server. Preserve the existing `APP_KEY`; then run only `php artisan migrate --force`. Never run `migrate:fresh` against production.
+
+Make `storage` and `bootstrap/cache` writable by the cPanel account, then run:
+
+```sh
+php artisan storage:link
+php artisan optimize
+```
+
+Use cPanel's selected PHP CLI binary if plain `php` points to a different version. If symlinks are disabled on the hosting plan, ask Namecheap support for the supported Laravel public-storage setup.
+
+### Scheduler, queue, and verification
+
+Create cPanel cron jobs using the PHP 8.2+ CLI binary selected for the account. Run Laravel's scheduler every minute:
+
+```sh
+cd /home/CPANELUSER/apps/retailpro-api && /path/to/php artisan schedule:run >> /dev/null 2>&1
+```
+
+For database-backed queued email/SMS notifications, either configure a supervised queue worker if the plan supports it, or add a once-per-minute cron job:
+
+```sh
+cd /home/CPANELUSER/apps/retailpro-api && /path/to/php artisan queue:work database --stop-when-empty --tries=3 --timeout=50 >> /dev/null 2>&1
+```
+
+After deployment, `https://api.example.com/up` should return HTTP 200. Set the dashboard's `NEXT_PUBLIC_API_URL` to `https://api.example.com/api` and rebuild/redeploy the dashboard. Set the storefront's API-base variable to the same URL in its own project. Keep `API_ALLOWED_ORIGINS` limited to the exact HTTPS origins serving those apps. Update payment-provider webhook URLs to the new API domain and verify them with the provider before testing live payments.
+
 ## Local setup (PowerShell)
 
 From the repository root:

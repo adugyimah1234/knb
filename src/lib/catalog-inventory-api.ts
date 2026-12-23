@@ -13,6 +13,10 @@ export type CatalogProduct = {
   categories?: { id: number; name: string; slug: string; parent_id?: number | null }[]
   tags?: { id: number; name: string; slug: string }[]
   media?: ProductMedia[]
+  product_type?: 'simple' | 'variable' | 'grouped' | 'external'
+  status?: 'draft' | 'pending' | 'publish' | 'private'
+  stock_status?: 'instock' | 'outofstock' | 'onbackorder'
+  is_featured?: boolean
   unit: string
   price: string
   cost_price: string
@@ -20,6 +24,8 @@ export type CatalogProduct = {
   reorder_level: string
   expiry_date: string | null
   is_active: boolean
+  created_at?: string
+  updated_at?: string
   tax_rates?: { id: number; name: string; code: string; rate: string; is_compound: boolean }[]
   location_stocks?: { id: number; store_location_id: number; stock: string; reserved_stock: string; location?: { id: number; name: string; code: string } }[]
 }
@@ -44,7 +50,7 @@ export type InventoryStock = {
   store_location_id: number
   stock: string
   reserved_stock: string
-  product: { id: number; name: string; sku: string; unit: string }
+  product: { id: number; name: string; sku: string; unit: string; media?: ProductMedia[] }
   variant?: { id: number; product_id: number; sku: string } | null
   location: { id: number; name: string; code: string }
 }
@@ -57,7 +63,7 @@ export type InventoryMovement = {
   reference: string | null
   note: string | null
   created_at: string
-  product: { id: number; name: string; sku: string }
+  product: { id: number; name: string; sku: string; media?: ProductMedia[] }
   variant?: { id: number; sku: string } | null
   user?: { id: number; name: string } | null
   location?: { id: number; name: string; code: string } | null
@@ -81,7 +87,7 @@ export type InventoryTransfer = {
     requested_quantity: string
     dispatched_quantity: string
     received_quantity: string
-    product: { id: number; name: string; sku: string; unit?: string }
+    product: { id: number; name: string; sku: string; unit?: string; media?: ProductMedia[] }
     variant?: { id: number; sku: string } | null
   }[]
 }
@@ -105,7 +111,7 @@ export type StockCount = {
     difference: string
     counted_at: string | null
     note: string | null
-    product: { id: number; name: string; sku: string; unit: string }
+    product: { id: number; name: string; sku: string; unit: string; media?: ProductMedia[] }
     variant?: { id: number; sku: string } | null
   }[]
 }
@@ -192,7 +198,16 @@ export type ProductImportResult = {
   errors: { row: number; error: string }[] | null
 }
 
-export const getProducts = (options: { page?: number; perPage?: number; query?: string; activeOnly?: boolean } = {}) => {
+export const getProducts = (options: {
+  page?: number
+  perPage?: number
+  query?: string
+  activeOnly?: boolean
+  categoryId?: number
+  brandId?: number
+  productType?: string
+  stockStatus?: string
+} = {}) => {
   const search = new URLSearchParams({
     page: String(options.page ?? 1),
     per_page: String(options.perPage ?? 25),
@@ -200,6 +215,10 @@ export const getProducts = (options: { page?: number; perPage?: number; query?: 
   })
 
   if (options.query?.trim()) search.set('q', options.query.trim())
+  if (options.categoryId) search.set('category_id', String(options.categoryId))
+  if (options.brandId) search.set('brand_id', String(options.brandId))
+  if (options.productType) search.set('product_type', options.productType)
+  if (options.stockStatus) search.set('stock_status', options.stockStatus)
 
   return apiRequest<PaginatedData<CatalogProduct>>(`/products?${search.toString()}`)
 }
@@ -223,8 +242,14 @@ export const getAllProducts = async (activeOnly = true) => {
 export const createProduct = (payload: ProductPayload) =>
   apiRequest<CatalogProduct>('/products', { method: 'POST', body: JSON.stringify(payload) })
 
-export const updateProduct = (id: number, payload: Partial<ProductPayload> & { is_active?: boolean }) =>
+export const updateProduct = (id: number, payload: Partial<ProductPayload> & { is_active?: boolean; is_featured?: boolean }) =>
   apiRequest<CatalogProduct>(`/products/${id}`, { method: 'PATCH', body: JSON.stringify(payload) })
+
+export const bulkAddProductTaxRates = (taxRateIds: number[]) =>
+  apiRequest<{ products_count: number }>('/products/bulk/tax-rates', {
+    method: 'POST',
+    body: JSON.stringify({ tax_rate_ids: taxRateIds }),
+  })
 
 export const getCatalogTaxonomies = async () => {
   const [brands, categories, tags] = await Promise.all([
@@ -348,7 +373,7 @@ const queryPage = (page: number, storeLocationId?: number | '') => {
 }
 
 export const getInventoryStock = (page = 1, storeLocationId?: number | '') =>
-  apiRequest<PaginatedData<InventoryStock>>(`/inventory/stock?${queryPage(page, storeLocationId)}&include_variants=true`)
+  apiRequest<PaginatedData<InventoryStock>>(`/inventory/stock?${queryPage(page, storeLocationId)}&include_variants=1`)
 
 export const getInventoryMovements = (page = 1, storeLocationId?: number | '') =>
   apiRequest<PaginatedData<InventoryMovement>>(`/inventory/movements?${queryPage(page, storeLocationId)}`)

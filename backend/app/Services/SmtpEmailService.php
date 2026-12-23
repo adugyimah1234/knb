@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Mail\CustomerNotificationMail;
 use App\Models\OutboundNotification;
+use App\Models\PurchaseOrder;
 use App\Models\ProviderIntegration;
+use App\Models\SupplierPortalAccount;
 use App\Models\User;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
@@ -14,6 +16,52 @@ use Throwable;
 
 class SmtpEmailService
 {
+    public function sendSupplierPurchaseOrder(SupplierPortalAccount $account, PurchaseOrder $order): bool
+    {
+        $integration = ProviderIntegration::query()
+            ->where('category', 'email')
+            ->where('driver', 'smtp')
+            ->where('is_enabled', true)
+            ->orderByDesc('is_default')
+            ->orderBy('id')
+            ->first();
+
+        if (! $integration) {
+            return false;
+        }
+
+        $order->loadMissing(['supplier:id,name', 'location:id,name', 'items.product:id,name,sku', 'items.variant:id,sku']);
+        $itemLines = $order->items->map(function ($item): string {
+            $sku = $item->variant?->sku ?? $item->product->sku;
+
+            return "- {$item->product->name} ({$sku}): {$item->quantity_ordered} ordered";
+        })->implode("\n");
+        $portalUrl = rtrim((string) config('retailpro.frontend_url'), '/').'/supplier/login';
+        $content = implode("\n", [
+            "Hello {$account->name},",
+            '',
+            "A new purchase order from RetailPro is ready for your review.",
+            "Purchase order: {$order->order_number}",
+            'Deliver to: '.($order->location?->name ?? 'the agreed receiving location'),
+            '',
+            $itemLines,
+            '',
+            "Order total: {$order->currency} {$order->total}",
+            $order->notes ? "Store note: {$order->notes}" : '',
+            '',
+            "Review and respond in the supplier portal: {$portalUrl}",
+        ]);
+
+        $this->send(
+            $integration,
+            $account->email,
+            "RetailPro purchase order {$order->order_number}",
+            trim($content),
+        );
+
+        return true;
+    }
+
     public function sendPasswordResetLink(User $user, string $token): void
     {
         $integration = ProviderIntegration::query()

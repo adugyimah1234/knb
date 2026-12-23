@@ -26,7 +26,14 @@ class InventoryTransferController extends Controller
         ]);
 
         $transfers = InventoryTransfer::query()
-            ->with(['fromLocation:id,name,code', 'toLocation:id,name,code', 'creator:id,name', 'items.product:id,name,sku', 'items.variant:id,product_id,sku'])
+            ->with([
+                'fromLocation:id,name,code',
+                'toLocation:id,name,code',
+                'creator:id,name',
+                'items.product:id,name,sku',
+                'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
+                'items.variant:id,product_id,sku',
+            ])
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')))
             ->when($request->filled('store_location_id'), function ($query) use ($request) {
                 $locationId = $request->integer('store_location_id');
@@ -106,6 +113,7 @@ class InventoryTransferController extends Controller
                 'toLocation:id,name,code',
                 'creator:id,name',
                 'items.product:id,name,sku',
+                'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
                 'items.variant:id,product_id,sku',
             ]);
         });
@@ -124,6 +132,7 @@ class InventoryTransferController extends Controller
                 'dispatcher:id,name',
                 'receiver:id,name',
                 'items.product:id,name,sku,unit',
+                'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
                 'items.variant:id,product_id,sku',
             ]),
         ]);
@@ -160,7 +169,13 @@ class InventoryTransferController extends Controller
             return $transfer->refresh();
         });
 
-        return response()->json(['data' => $transfer->load(['items.product', 'items.variant', 'fromLocation', 'toLocation'])]);
+        return response()->json(['data' => $transfer->load([
+            'items.product',
+            'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
+            'items.variant',
+            'fromLocation',
+            'toLocation',
+        ])]);
     }
 
     public function dispatch(
@@ -238,7 +253,13 @@ class InventoryTransferController extends Controller
             return $transfer->refresh();
         });
 
-        return response()->json(['data' => $transfer->load(['items.product', 'items.variant', 'fromLocation', 'toLocation'])]);
+        return response()->json(['data' => $transfer->load([
+            'items.product',
+            'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
+            'items.variant',
+            'fromLocation',
+            'toLocation',
+        ])]);
     }
 
     public function receive(
@@ -344,7 +365,13 @@ class InventoryTransferController extends Controller
             return $transfer->refresh();
         });
 
-        return response()->json(['data' => $transfer->load(['items.product', 'items.variant', 'fromLocation', 'toLocation'])]);
+        return response()->json(['data' => $transfer->load([
+            'items.product',
+            'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
+            'items.variant',
+            'fromLocation',
+            'toLocation',
+        ])]);
     }
 
     public function cancel(
@@ -385,6 +412,12 @@ class InventoryTransferController extends Controller
             return $transfer->refresh();
         });
 
-        return response()->json(['data' => $transfer->load(['items.product', 'items.variant', 'fromLocation', 'toLocation'])]);
+        return response()->json(['data' => $transfer->load([
+            'items.product',
+            'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
+            'items.variant',
+            'fromLocation',
+            'toLocation',
+        ])]);
     }
 }

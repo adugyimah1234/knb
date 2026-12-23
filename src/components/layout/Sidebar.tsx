@@ -51,6 +51,7 @@ import {
 // Config Imports
 import { navItems } from '@/configs/navConfig'
 import themeConfig from '@/configs/themeConfig'
+import { useBranding } from '@/components/shared/BrandingProvider'
 
 // Util Imports
 import { cn } from '@/lib/utils'
@@ -439,6 +440,7 @@ const SidebarGroupedMenuItems = ({
 }
 
 const SidebarLayout = () => {
+  const { settings: branding } = useBranding()
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const { state, isMobile } = useSidebar()
@@ -516,10 +518,14 @@ const SidebarLayout = () => {
               className='gap-2.5 bg-transparent! [&>svg]:size-8'
               render={<Link href={`${themeConfig.homePageUrl}`} />}
             >
-              <LogoSvg className='[&_rect]:fill-sidebar [&_rect:first-child]:fill-primary' />
+              {branding.logo_url ? (
+                <img src={branding.logo_url} alt='' className='size-8 shrink-0 object-contain' />
+              ) : (
+                <LogoSvg className='[&_rect]:fill-sidebar [&_rect:first-child]:fill-primary' />
+              )}
               <div className='flex flex-col items-start'>
-                <span className='text-lg font-semibold text-nowrap'>{themeConfig.templateName}</span>
-                <span className='text-xs font-light text-nowrap'>Dashboard Template</span>
+                <span className='text-lg font-semibold text-nowrap'>{branding.business_name || themeConfig.templateName}</span>
+                <span className='text-xs font-light text-nowrap'>Store management</span>
               </div>
             </SidebarMenuButton>
           </SidebarMenuItem>

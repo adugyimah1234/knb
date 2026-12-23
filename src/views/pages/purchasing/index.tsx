@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 
-import { Building2, Eye, FileText, Plus, RefreshCw, Search, Send, Truck } from 'lucide-react'
+import { Building2, Copy, Eye, FileText, Plus, RefreshCw, Search, Send, Truck, UserRoundPlus } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import ProductImage from '@/components/product-image'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldGroup, FieldLabel, FieldSet, FieldLegend } from '@/components/ui/field'
@@ -27,11 +28,14 @@ import {
   getPurchaseOrder,
   getPurchaseOrders,
   getSuppliers,
+  inviteSupplierPortal,
   receivePurchaseOrder,
   sendPurchaseOrder,
   updateSupplier,
+  updateSupplierPortalAccess,
   type PurchaseOrderRecord,
   type PurchaseOrderStatus,
+  type SupplierPortalInvitation,
   type SupplierPayload,
   type SupplierRecord,
 } from '@/lib/purchasing-api'
@@ -80,6 +84,9 @@ const orderStatuses: { value: PurchaseOrderStatus | ''; label: string }[] = [
 const orderStatusName = (status: PurchaseOrderStatus) =>
   orderStatuses.find(option => option.value === status)?.label ?? status
 
+const supplierResponseName = (status: PurchaseOrderRecord['supplier_response_status']) =>
+  ({ pending: 'Awaiting supplier', accepted: 'Accepted', declined: 'Declined', shipped: 'Shipped' })[status]
+
 const statusVariant = (status: PurchaseOrderStatus): 'default' | 'secondary' | 'outline' | 'destructive' => {
   if (status === 'received') return 'default'
   if (status === 'partially_received') return 'secondary'
@@ -101,6 +108,9 @@ const PurchasingPage = () => {
   const [supplierSearchInput, setSupplierSearchInput] = useState('')
   const [supplierSearch, setSupplierSearch] = useState('')
   const [supplierDialogOpen, setSupplierDialogOpen] = useState(false)
+  const [invitationDialogOpen, setInvitationDialogOpen] = useState(false)
+  const [invitation, setInvitation] = useState<SupplierPortalInvitation | null>(null)
+  const [portalActionSupplierId, setPortalActionSupplierId] = useState<number | null>(null)
   const [editingSupplier, setEditingSupplier] = useState<SupplierRecord | null>(null)
   const [supplierDraft, setSupplierDraft] = useState<SupplierDraft>(blankSupplier())
 
@@ -298,6 +308,51 @@ const PurchasingPage = () => {
     }
   }
 
+  const invitePortalAccount = async (supplier: SupplierRecord) => {
+    setPortalActionSupplierId(supplier.id)
+
+    try {
+      const result = await inviteSupplierPortal(supplier.id)
+
+      setInvitation(result)
+      setInvitationDialogOpen(true)
+      setRefresh(value => value + 1)
+      toast.success('Supplier invitation link created. Send it to the supplier securely.')
+    } catch (cause) {
+      handleError(cause)
+    } finally {
+      setPortalActionSupplierId(null)
+    }
+
+  }
+
+  const togglePortalAccount = async (supplier: SupplierRecord) => {
+    if (!supplier.portal_account) return
+    setPortalActionSupplierId(supplier.id)
+
+    try {
+      await updateSupplierPortalAccess(supplier.id, !supplier.portal_account.is_active)
+      setRefresh(value => value + 1)
+      toast.success(supplier.portal_account.is_active ? 'Supplier portal access disabled.' : 'Supplier portal access enabled.')
+    } catch (cause) {
+      handleError(cause)
+    } finally {
+      setPortalActionSupplierId(null)
+    }
+  }
+
+  const copyInvitationLink = async () => {
+    if (!invitation || typeof window === 'undefined') return
+    const link = `${window.location.origin}/supplier/activate?email=${encodeURIComponent(invitation.email)}&token=${encodeURIComponent(invitation.invitation_token)}`
+
+    try {
+      await navigator.clipboard.writeText(link)
+      toast.success('Invitation link copied.')
+    } catch {
+      toast.error('Clipboard access is unavailable. Select and copy the invitation link manually.')
+    }
+  }
+
   const saveOrder = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
 
@@ -385,9 +440,18 @@ const PurchasingPage = () => {
     setBusy(true)
 
     try {
-      await sendPurchaseOrder(selectedOrder.id)
+      const result = await sendPurchaseOrder(selectedOrder.id)
+
       await refreshOrderDetail(selectedOrder.id)
-      toast.success('Purchase order marked as sent to supplier.')
+
+      if (result.supplier_notification?.sent) {
+        toast.success('Purchase order marked as sent and emailed to the supplier.')
+      } else if (result.supplier_notification?.message) {
+        toast.warning(result.supplier_notification.message)
+      } else {
+        toast.success('Purchase order marked as sent. The supplier can review it in the portal.')
+      }
+
       setRefresh(current => current + 1)
     } catch (cause) {
       handleError(cause)
@@ -442,7 +506,7 @@ const PurchasingPage = () => {
       <header className='flex flex-col justify-between gap-4 sm:flex-row sm:items-end'>
         <div className='flex flex-col gap-1'>
           <div className='flex items-center gap-2 text-sm text-muted-foreground'><Truck /><span>Stock replenishment</span></div>
-          <h1 className='text-2xl font-semibold tracking-tight'>Purchasing</h1>
+          <h1 className='text-2xl font-semibold tracking-tight' data-tour='purchasing-heading'>Purchasing</h1>
           <p className='text-sm text-muted-foreground'>Maintain supplier records, order stock, and receive goods directly into inventory.</p>
         </div>
         {tab === 'orders' ? (
@@ -465,17 +529,17 @@ const PurchasingPage = () => {
       )}
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          <TabsTrigger value='orders'><FileText data-icon='inline-start' />Purchase orders</TabsTrigger>
-          <TabsTrigger value='suppliers'><Building2 data-icon='inline-start' />Suppliers</TabsTrigger>
+        <TabsList data-tour='purchasing-tabs'>
+          <TabsTrigger value='orders' data-tour='purchasing-orders-tab'><FileText data-icon='inline-start' />Purchase orders</TabsTrigger>
+          <TabsTrigger value='suppliers' data-tour='purchasing-suppliers-tab'><Building2 data-icon='inline-start' />Suppliers</TabsTrigger>
         </TabsList>
 
         <TabsContent value='orders'>
-          <Card>
+          <Card data-tour='purchasing-orders'>
             <CardHeader className='gap-4 sm:flex-row sm:items-center sm:justify-between'>
               <div><CardTitle>Purchase order register</CardTitle><CardDescription>Draft, dispatch and receive supplier orders.</CardDescription></div>
               <div className='flex gap-2'>
-                <Select value={statusFilter || 'all'} onValueChange={value => {
+                <Select value={statusFilter || 'all'} items={orderStatuses.map(status => ({ value: status.value || 'all', label: status.label }))} onValueChange={value => {
                   setStatusFilter(value === 'all' || !value ? '' : value as PurchaseOrderStatus)
                   setOrderPage(1)
                 }}>
@@ -516,19 +580,20 @@ const PurchasingPage = () => {
         </TabsContent>
 
         <TabsContent value='suppliers'>
-          <Card>
+          <Card data-tour='purchasing-suppliers'>
             <CardHeader className='gap-4 sm:flex-row sm:items-center sm:justify-between'>
-              <div><CardTitle>Supplier directory</CardTitle><CardDescription>Contact and tax details for purchasing records.</CardDescription></div>
+              <div><CardTitle>Supplier directory</CardTitle><CardDescription>Contact details, optional portal access, and supplier availability.</CardDescription></div>
               <div className='relative w-full sm:w-72'><Search className='absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground' /><Input className='pl-9' aria-label='Search suppliers' placeholder='Search suppliers' value={supplierSearchInput} onChange={event => setSupplierSearchInput(event.target.value)} /></div>
             </CardHeader>
+            {!supplierLoading && suppliers.some(supplier => !supplier.email) && <Alert className='mx-6 mb-4'><AlertDescription>Suppliers need an email address before you can invite them to the optional portal. Edit a supplier record to add one.</AlertDescription></Alert>}
             <CardContent>
               <div className='overflow-x-auto'>
                 <Table>
-                  <TableHeader><TableRow><TableHead>Supplier</TableHead><TableHead>Contact</TableHead><TableHead>Phone</TableHead><TableHead>Email</TableHead><TableHead>Tax ID</TableHead><TableHead>Address</TableHead><TableHead className='text-right'>Action</TableHead></TableRow></TableHeader>
+                  <TableHeader><TableRow><TableHead>Supplier</TableHead><TableHead>Contact</TableHead><TableHead>Phone</TableHead><TableHead>Email</TableHead><TableHead>Supplies</TableHead><TableHead>Tax ID</TableHead><TableHead>Address</TableHead><TableHead className='text-right'>Actions</TableHead></TableRow></TableHeader>
                   <TableBody>
-                    {supplierLoading ? Array.from({ length: 4 }, (_, row) => <TableRow key={row}>{Array.from({ length: 7 }, (_, cell) => <TableCell key={cell}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>) :
-                      suppliers.map(supplier => <TableRow key={supplier.id}><TableCell className='font-medium'>{supplier.name}</TableCell><TableCell>{supplier.contact_name || '—'}</TableCell><TableCell>{supplier.phone || '—'}</TableCell><TableCell>{supplier.email || '—'}</TableCell><TableCell>{supplier.tax_id || '—'}</TableCell><TableCell><span className='block max-w-56 truncate'>{supplier.address || '—'}</span></TableCell><TableCell className='text-right'><Button size='sm' variant='outline' onClick={() => editSupplier(supplier)}>Edit</Button></TableCell></TableRow>)}
-                    {!supplierLoading && !suppliers.length && <TableRow><TableCell colSpan={7} className='py-12 text-center text-muted-foreground'>{supplierSearch ? 'No suppliers match this search.' : 'No suppliers have been added.'}</TableCell></TableRow>}
+                    {supplierLoading ? Array.from({ length: 4 }, (_, row) => <TableRow key={row}>{Array.from({ length: 8 }, (_, cell) => <TableCell key={cell}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>) :
+                      suppliers.map(supplier => <TableRow key={supplier.id}><TableCell className='font-medium'>{supplier.name}</TableCell><TableCell>{supplier.contact_name || '—'}</TableCell><TableCell>{supplier.phone || '—'}</TableCell><TableCell><div className='flex flex-col gap-1'><span>{supplier.email || '—'}</span>{supplier.portal_account && <Badge variant={supplier.portal_account.is_active ? 'secondary' : 'outline'} className='w-fit'>{!supplier.portal_account.is_active ? 'Portal disabled' : supplier.portal_account.is_activated ? 'Portal active' : 'Invitation pending'}</Badge>}</div></TableCell><TableCell><div className='flex flex-col gap-1'><span>{supplier.total_supplies_count ? `${supplier.available_supplies_count ?? 0}/${supplier.total_supplies_count} available` : 'No items linked'}</span>{supplier.latest_supply_update_at && <span className='text-xs text-muted-foreground'>Updated {new Date(supplier.latest_supply_update_at).toLocaleDateString('en-GH')}</span>}</div></TableCell><TableCell>{supplier.tax_id || '—'}</TableCell><TableCell><span className='block max-w-56 truncate'>{supplier.address || '—'}</span></TableCell><TableCell><div className='flex justify-end gap-2'><Button size='sm' variant='outline' onClick={() => editSupplier(supplier)}>Edit</Button>{supplier.portal_account && <Button size='sm' variant='outline' disabled={portalActionSupplierId === supplier.id} onClick={() => void togglePortalAccount(supplier)}>{supplier.portal_account.is_active ? 'Disable portal' : 'Enable portal'}</Button>}<Button size='sm' variant={supplier.portal_account ? 'ghost' : 'outline'} disabled={!supplier.email || portalActionSupplierId === supplier.id || supplier.portal_account?.is_active === false} onClick={() => void invitePortalAccount(supplier)}><UserRoundPlus data-icon='inline-start' />{supplier.portal_account ? 'New invite' : 'Invite'}</Button></div></TableCell></TableRow>)}
+                    {!supplierLoading && !suppliers.length && <TableRow><TableCell colSpan={8} className='py-12 text-center text-muted-foreground'>{supplierSearch ? 'No suppliers match this search.' : 'No suppliers have been added.'}</TableCell></TableRow>}
                   </TableBody>
                 </Table>
               </div>
@@ -555,13 +620,43 @@ const PurchasingPage = () => {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={invitationDialogOpen} onOpenChange={setInvitationDialogOpen}>
+        <DialogContent className='sm:max-w-xl'>
+          <DialogHeader>
+            <DialogTitle>Supplier portal invitation</DialogTitle>
+            <DialogDescription>Share this one-time activation link with the supplier. It expires in seven days and can only be used once.</DialogDescription>
+          </DialogHeader>
+          {invitation && (
+            <div className='flex flex-col gap-3'>
+              <Field>
+                <FieldLabel htmlFor='supplier-invitation-email'>Supplier email</FieldLabel>
+                <Input id='supplier-invitation-email' value={invitation.email} readOnly />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor='supplier-invitation-link'>Activation link</FieldLabel>
+                <Textarea
+                  id='supplier-invitation-link'
+                  readOnly
+                  value={`/supplier/activate?email=${encodeURIComponent(invitation.email)}&token=${encodeURIComponent(invitation.invitation_token)}`}
+                  className='min-h-24 break-all'
+                />
+              </Field>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant='outline' onClick={() => setInvitationDialogOpen(false)}>Close</Button>
+            <Button onClick={() => void copyInvitationLink()}><Copy data-icon='inline-start' />Copy invitation link</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={orderDialogOpen} onOpenChange={setOrderDialogOpen}>
         <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-3xl'>
           <DialogHeader><DialogTitle>Create purchase order</DialogTitle><DialogDescription>Save as a draft, check the line costs, then mark it as sent to the supplier.</DialogDescription></DialogHeader>
           <form onSubmit={event => void saveOrder(event)}>
             <FieldGroup className='grid gap-4 sm:grid-cols-2'>
-              <Field><FieldLabel>Supplier</FieldLabel><Select value={orderSupplierId || 'none'} onValueChange={value => setOrderSupplierId(value && value !== 'none' ? value : '')}><SelectTrigger><SelectValue placeholder='Select supplier' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='none'>Select supplier</SelectItem>{suppliers.map(supplier => <SelectItem key={supplier.id} value={String(supplier.id)}>{supplier.name}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
-              <Field><FieldLabel>Receive at</FieldLabel><Select value={orderLocationId || 'none'} onValueChange={value => setOrderLocationId(value && value !== 'none' ? value : '')}><SelectTrigger><SelectValue placeholder='Select location' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='none'>Select location</SelectItem>{activeLocations.map(location => <SelectItem key={location.id} value={String(location.id)}>{location.name}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
+              <Field><FieldLabel>Supplier</FieldLabel><Select value={orderSupplierId || 'none'} items={[{ value: 'none', label: 'Select supplier' }, ...suppliers.map(supplier => ({ value: String(supplier.id), label: supplier.name }))]} onValueChange={value => setOrderSupplierId(value && value !== 'none' ? value : '')}><SelectTrigger><SelectValue placeholder='Select supplier' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='none'>Select supplier</SelectItem>{suppliers.map(supplier => <SelectItem key={supplier.id} value={String(supplier.id)}>{supplier.name}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
+              <Field><FieldLabel>Receive at</FieldLabel><Select value={orderLocationId || 'none'} items={[{ value: 'none', label: 'Select location' }, ...activeLocations.map(location => ({ value: String(location.id), label: location.name }))]} onValueChange={value => setOrderLocationId(value && value !== 'none' ? value : '')}><SelectTrigger><SelectValue placeholder='Select location' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='none'>Select location</SelectItem>{activeLocations.map(location => <SelectItem key={location.id} value={String(location.id)}>{location.name}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
             </FieldGroup>
             <FieldSet className='mt-5'><FieldLegend>Order lines</FieldLegend><FieldGroup className='gap-4'>
               {orderLines.map((line, index) => <OrderLineEditor
@@ -589,8 +684,21 @@ const PurchasingPage = () => {
               <Badge variant={statusVariant(selectedOrder.status)}>{orderStatusName(selectedOrder.status)}</Badge>
               {selectedOrder.status === 'draft' && <Button disabled={busy} onClick={() => void sendOrder()}><Send data-icon='inline-start' />Mark sent to supplier</Button>}
             </div>
+            {selectedOrder.status !== 'draft' && (
+              <div className='flex flex-col gap-2 rounded-md border p-4'>
+                <div className='flex flex-wrap items-center justify-between gap-2'>
+                  <span className='text-sm font-medium'>Supplier update</span>
+                  <Badge variant={selectedOrder.supplier_response_status === 'declined' ? 'destructive' : selectedOrder.supplier_response_status === 'accepted' || selectedOrder.supplier_response_status === 'shipped' ? 'default' : 'outline'}>
+                    {supplierResponseName(selectedOrder.supplier_response_status)}
+                  </Badge>
+                </div>
+                {selectedOrder.supplier_expected_at && <p className='text-sm text-muted-foreground'>Expected delivery: {selectedOrder.supplier_expected_at}</p>}
+                {selectedOrder.supplier_tracking_reference && <p className='text-sm text-muted-foreground'>Tracking: {selectedOrder.supplier_tracking_reference}</p>}
+                {selectedOrder.supplier_response_note && <p className='text-sm text-muted-foreground'>{selectedOrder.supplier_response_note}</p>}
+              </div>
+            )}
             <div className='overflow-x-auto'>
-              <Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Ordered</TableHead><TableHead>Received</TableHead><TableHead>Remaining</TableHead><TableHead>Unit cost</TableHead><TableHead>Line total</TableHead></TableRow></TableHeader><TableBody>{selectedOrder.items?.map(item => <TableRow key={item.id}><TableCell><div className='flex flex-col gap-1'><span>{item.product.name}</span><span className='text-xs text-muted-foreground'>{item.variant?.sku ?? item.product.sku}</span></div></TableCell><TableCell>{item.quantity_ordered} {item.product.unit ?? ''}</TableCell><TableCell>{item.quantity_received}</TableCell><TableCell>{Math.max(0, Number(item.quantity_ordered) - Number(item.quantity_received)).toFixed(3)}</TableCell><TableCell>{money(item.unit_cost)}</TableCell><TableCell>{money(item.line_total)}</TableCell></TableRow>)}</TableBody></Table>
+              <Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Ordered</TableHead><TableHead>Received</TableHead><TableHead>Remaining</TableHead><TableHead>Unit cost</TableHead><TableHead>Line total</TableHead></TableRow></TableHeader><TableBody>{selectedOrder.items?.map(item => <TableRow key={item.id}><TableCell><div className='flex items-center gap-3'><ProductImage name={item.product.name} src={item.product.media?.find(media => media.media_type === 'image')?.url} alt={item.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' /><div className='flex flex-col gap-1'><span>{item.product.name}</span><span className='text-xs text-muted-foreground'>{item.variant?.sku ?? item.product.sku}</span></div></div></TableCell><TableCell>{item.quantity_ordered} {item.product.unit ?? ''}</TableCell><TableCell>{item.quantity_received}</TableCell><TableCell>{Math.max(0, Number(item.quantity_ordered) - Number(item.quantity_received)).toFixed(3)}</TableCell><TableCell>{money(item.unit_cost)}</TableCell><TableCell>{money(item.line_total)}</TableCell></TableRow>)}</TableBody></Table>
             </div>
             {['ordered', 'partially_received'].includes(selectedOrder.status) && (
               <form onSubmit={event => void postReceipt(event)}>
@@ -604,7 +712,7 @@ const PurchasingPage = () => {
                 <DialogFooter className='mt-4'><Button type='submit' disabled={busy}>{busy ? 'Recording…' : 'Record goods received'}</Button></DialogFooter>
               </form>
             )}
-            {Boolean(selectedOrder.receipts?.length) && <div className='flex flex-col gap-3 border-t pt-4'><h3 className='font-medium'>Receipt history</h3>{selectedOrder.receipts?.map(receipt => <div key={receipt.id} className='rounded-md border p-3'><div className='flex flex-wrap justify-between gap-2'><span className='font-medium'>{receipt.receipt_number}</span><span className='text-sm text-muted-foreground'>{new Date(receipt.received_at).toLocaleString('en-GH')}</span></div><p className='mt-1 text-sm text-muted-foreground'>{receipt.location?.name ?? selectedOrder.location?.name} · {receipt.receiver?.name ?? 'Receiver'}{receipt.notes ? ` · ${receipt.notes}` : ''}</p><div className='mt-2 flex flex-col gap-1'>{receipt.items.map(item => <span key={item.id} className='text-sm'>{item.product?.name ?? 'Product'}: {item.quantity} received</span>)}</div></div>)}</div>}
+            {Boolean(selectedOrder.receipts?.length) && <div className='flex flex-col gap-3 border-t pt-4'><h3 className='font-medium'>Receipt history</h3>{selectedOrder.receipts?.map(receipt => <div key={receipt.id} className='rounded-md border p-3'><div className='flex flex-wrap justify-between gap-2'><span className='font-medium'>{receipt.receipt_number}</span><span className='text-sm text-muted-foreground'>{new Date(receipt.received_at).toLocaleString('en-GH')}</span></div><p className='mt-1 text-sm text-muted-foreground'>{receipt.location?.name ?? selectedOrder.location?.name} · {receipt.receiver?.name ?? 'Receiver'}{receipt.notes ? ` · ${receipt.notes}` : ''}</p><div className='mt-2 flex flex-col gap-2'>{receipt.items.map(item => <span key={item.id} className='flex items-center gap-2 text-sm'><ProductImage name={item.product?.name ?? 'Product'} src={item.product?.media?.find(media => media.media_type === 'image')?.url} alt={item.product?.media?.find(media => media.media_type === 'image')?.alt_text} className='size-8 rounded' iconClassName='size-4' />{item.product?.name ?? 'Product'}: {item.quantity} received</span>)}</div></div>)}</div>}
             {selectedOrder.notes && <p className='text-sm text-muted-foreground'>Order notes: {selectedOrder.notes}</p>}
           </>}
         </DialogContent>
@@ -651,8 +759,8 @@ const OrderLineEditor = ({
 
   return (
     <div className='grid items-end gap-3 rounded-md border p-3 sm:grid-cols-[1.4fr_1.2fr_110px_130px_auto]'>
-      <Field><FieldLabel>Product</FieldLabel><Select value={line.product_id || 'none'} onValueChange={value => onChange({ ...line, product_id: value && value !== 'none' ? value : '', product_variant_id: '' })}><SelectTrigger><SelectValue placeholder='Select product' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='none'>Select product</SelectItem>{products.map(product => <SelectItem key={product.id} value={String(product.id)}>{product.name} · {product.sku}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
-      <Field><FieldLabel>Variant</FieldLabel><Select value={line.product_variant_id || 'base'} disabled={!line.product_id} onValueChange={value => onChange({ ...line, product_variant_id: value && value !== 'base' ? value : '' })}><SelectTrigger><SelectValue placeholder='Base product' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='base'>Base product</SelectItem>{variants.map(variant => <SelectItem key={variant.id} value={String(variant.id)}>{variant.sku}{variant.barcode ? ` · ${variant.barcode}` : ''}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
+      <Field><FieldLabel>Product</FieldLabel><Select value={line.product_id || 'none'} items={[{ value: 'none', label: 'Select product' }, ...products.map(product => ({ value: String(product.id), label: `${product.name} · ${product.sku}` }))]} onValueChange={value => onChange({ ...line, product_id: value && value !== 'none' ? value : '', product_variant_id: '' })}><SelectTrigger><SelectValue placeholder='Select product' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='none'>Select product</SelectItem>{products.map(product => <SelectItem key={product.id} value={String(product.id)}>{product.name} · {product.sku}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
+      <Field><FieldLabel>Variant</FieldLabel><Select value={line.product_variant_id || 'base'} items={[{ value: 'base', label: 'Base product' }, ...variants.map(variant => ({ value: String(variant.id), label: `${variant.sku}${variant.barcode ? ` · ${variant.barcode}` : ''}` }))]} disabled={!line.product_id} onValueChange={value => onChange({ ...line, product_variant_id: value && value !== 'base' ? value : '' })}><SelectTrigger><SelectValue placeholder='Base product' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='base'>Base product</SelectItem>{variants.map(variant => <SelectItem key={variant.id} value={String(variant.id)}>{variant.sku}{variant.barcode ? ` · ${variant.barcode}` : ''}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
       <Field><FieldLabel>Quantity</FieldLabel><Input required type='number' min='0.001' step='0.001' value={line.quantity} onChange={event => onChange({ ...line, quantity: event.target.value })} /></Field>
       <Field><FieldLabel>Unit cost (GHS)</FieldLabel><Input required type='number' min='0' step='0.01' value={line.unit_cost} onChange={event => onChange({ ...line, unit_cost: event.target.value })} /></Field>
       <Button type='button' variant='ghost' disabled={!canRemove} onClick={onRemove}>Remove</Button>

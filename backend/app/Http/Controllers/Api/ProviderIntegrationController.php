@@ -47,6 +47,11 @@ class ProviderIntegrationController extends Controller
             'credentials' => ['host', 'port', 'username', 'password', 'encryption', 'from_address', 'from_name'],
             'configuration' => [],
         ],
+        'gemini' => [
+            'category' => 'ai',
+            'credentials' => ['api_key'],
+            'configuration' => ['text_model', 'image_model'],
+        ],
     ];
 
     public function index(): JsonResponse
@@ -406,6 +411,18 @@ class ProviderIntegrationController extends Controller
             throw ValidationException::withMessages([
                 'configuration.sender_id' => ['An approved Hubtel SMS sender ID is required.'],
             ]);
+        }
+
+        if ($driver === 'gemini') {
+            foreach (['text_model', 'image_model'] as $modelField) {
+                if (isset($configuration[$modelField])
+                    && (! is_string($configuration[$modelField])
+                        || preg_match('/\A[a-zA-Z0-9._-]{1,100}\z/', $configuration[$modelField]) !== 1)) {
+                    throw ValidationException::withMessages([
+                        "configuration.{$modelField}" => ['Enter a valid Gemini model name.'],
+                    ]);
+                }
+            }
         }
     }
 

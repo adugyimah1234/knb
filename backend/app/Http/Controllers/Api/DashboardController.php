@@ -61,7 +61,14 @@ class DashboardController extends Controller
                 'createdAt' => $sale->created_at->toIso8601String(),
             ]);
         $topProducts = SaleItem::query()
-            ->with(['product:id,name,category', 'sale:id,exchange_rate'])
+            ->with([
+                'product:id,name,category',
+                'product.media' => fn ($query) => $query
+                    ->where('media_type', 'image')
+                    ->orderBy('sort_order')
+                    ->orderBy('id'),
+                'sale:id,exchange_rate',
+            ])
             ->whereHas('sale', fn ($query) => $query
                 ->where('status', 'paid')
                 ->whereBetween('created_at', [$startOfWeek, $endOfWeek]))
@@ -71,6 +78,12 @@ class DashboardController extends Controller
                 'id' => $items->first()->product_id,
                 'name' => $items->first()->product_name,
                 'category' => $items->first()->product?->category ?? 'Other',
+                'image' => $items->first()->product?->media->first()
+                    ? [
+                        'url' => $items->first()->product->media->first()->url,
+                        'alt_text' => $items->first()->product->media->first()->alt_text ?: $items->first()->product->name,
+                    ]
+                    : null,
                 'quantitySold' => round((float) $items->sum('quantity'), 3),
                 'revenue' => round((float) $items->sum(
                     fn (SaleItem $item) => (float) $item->line_total * (float) ($item->sale?->exchange_rate ?? 1),
@@ -84,10 +97,20 @@ class DashboardController extends Controller
             ->whereColumn('stock', '<=', 'reorder_level')
             ->orderBy('stock')
             ->limit(3)
+            ->with(['media' => fn ($query) => $query
+                ->where('media_type', 'image')
+                ->orderBy('sort_order')
+                ->orderBy('id')])
             ->get(['id', 'name', 'category', 'unit', 'stock', 'reorder_level', 'expiry_date'])
             ->map(fn (Product $product) => [
                 'id' => $product->id,
                 'name' => $product->name,
+                'image' => $product->media->first()
+                    ? [
+                        'url' => $product->media->first()->url,
+                        'alt_text' => $product->media->first()->alt_text ?: $product->name,
+                    ]
+                    : null,
                 'category' => $product->category,
                 'unit' => $product->unit,
                 'stock' => (float) $product->stock,
@@ -100,6 +123,10 @@ class DashboardController extends Controller
             ->whereBetween('expiry_date', [$today, $today->copy()->addDays(7)])
             ->orderBy('expiry_date')
             ->limit(3)
+            ->with(['media' => fn ($query) => $query
+                ->where('media_type', 'image')
+                ->orderBy('sort_order')
+                ->orderBy('id')])
             ->get(['id', 'name', 'category', 'unit', 'stock', 'reorder_level', 'expiry_date']);
 
         return response()->json([
@@ -125,6 +152,12 @@ class DashboardController extends Controller
                 'expiringSoon' => $expiringSoon->map(fn (Product $product) => [
                     'id' => $product->id,
                     'name' => $product->name,
+                    'image' => $product->media->first()
+                        ? [
+                            'url' => $product->media->first()->url,
+                            'alt_text' => $product->media->first()->alt_text ?: $product->name,
+                        ]
+                        : null,
                     'category' => $product->category,
                     'unit' => $product->unit,
                     'stock' => (float) $product->stock,

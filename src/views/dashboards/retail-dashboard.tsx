@@ -30,6 +30,7 @@ import { useRouter } from 'next/navigation'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import ProductImage from '@/components/product-image'
 import {
   Card,
   CardAction,
@@ -287,6 +288,7 @@ const RetailDashboard = () => {
     ...dashboard.stockAlerts.map(product => ({
       id: `stock-${product.id}`,
       name: product.name,
+      image: product.image,
       detail: `${product.category ?? 'General'} · Reorder at ${product.reorderLevel} ${product.unit}`,
       amount: `${product.stock} ${product.unit} left`,
       warning: false,
@@ -294,6 +296,7 @@ const RetailDashboard = () => {
     ...dashboard.expiringSoon.map(product => ({
       id: `expiry-${product.id}`,
       name: product.name,
+      image: product.image,
       detail: `${product.category ?? 'General'} · Expires in ${product.daysUntilExpiry} days`,
       amount: `${product.stock} ${product.unit}`,
       warning: true,
@@ -336,7 +339,7 @@ const RetailDashboard = () => {
         </Alert>
       )}
 
-      <section aria-label='Today at a glance' className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4'>
+      <section aria-label='Today at a glance' className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4' data-tour='overview-metrics'>
         {metrics.map(({ label, value, change, icon: Icon }, index) => (
           <Card
             key={label}
@@ -368,7 +371,7 @@ const RetailDashboard = () => {
       </section>
 
       <section className='grid gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.9fr)]'>
-        <Card className='border-0 bg-white text-[#1d2b3a] shadow-sm ring-0 [--card-foreground:#1d2b3a] [--muted-foreground:#1d2b3a]'>
+        <Card data-tour='overview-sales' className='border-0 bg-white text-[#1d2b3a] shadow-sm ring-0 [--card-foreground:#1d2b3a] [--muted-foreground:#1d2b3a]'>
           <CardHeader>
             <CardDescription>Sales overview</CardDescription>
             <CardTitle className='font-mono text-2xl tabular-nums'>
@@ -411,7 +414,7 @@ const RetailDashboard = () => {
           </CardContent>
         </Card>
 
-        <Card className='border-0 bg-white text-[#1d2b3a] shadow-sm ring-0 [--card-foreground:#1d2b3a] [--muted-foreground:#1d2b3a]'>
+        <Card data-tour='overview-stock-watch' className='border-0 bg-white text-[#1d2b3a] shadow-sm ring-0 [--card-foreground:#1d2b3a] [--muted-foreground:#1d2b3a]'>
           <CardHeader>
             <CardTitle className='flex items-center gap-2'>
               <Package className='text-[#1d2b3a]' />
@@ -427,9 +430,7 @@ const RetailDashboard = () => {
           <CardContent className='flex flex-col gap-3'>
             {stockWatch.map(product => (
               <div key={product.id} className='flex items-center gap-3 rounded-lg border p-3'>
-                <span className='grid size-9 shrink-0 place-items-center rounded-lg text-[#1d2b3a]'>
-                  {product.warning ? <Clock3 aria-hidden='true' /> : <Package aria-hidden='true' />}
-                </span>
+                <ProductImage name={product.name} src={product.image?.url} alt={product.image?.alt_text} className='size-9 rounded-lg' iconClassName='size-5' />
                 <div className='min-w-0 flex-1'>
                   <p className='truncate text-sm font-medium'>{product.name}</p>
                   <p className='truncate text-xs text-muted-foreground'>{product.detail}</p>
@@ -451,6 +452,7 @@ const RetailDashboard = () => {
       <section className='grid gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.9fr)]'>
         <Card
           id='recent-transactions'
+          data-tour='overview-transactions'
           className='border-0 bg-white text-[#1d2b3a] shadow-sm ring-0 [--card-foreground:#1d2b3a] [--muted-foreground:#1d2b3a]'
         >
           <CardHeader>
@@ -524,6 +526,7 @@ const RetailDashboard = () => {
             {dashboard.topProducts.map((product, index) => (
               <div key={product.id} className='flex flex-col gap-2'>
                 <div className='flex items-center gap-3'>
+                  <ProductImage name={product.name} src={product.image?.url} alt={product.image?.alt_text} className='size-10 rounded' iconClassName='size-5' />
                   <span className='grid size-8 shrink-0 place-items-center rounded-md text-xs font-semibold text-[#1d2b3a]'>
                     {String(index + 1).padStart(2, '0')}
                   </span>

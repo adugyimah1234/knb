@@ -81,6 +81,7 @@ const ApiWebhooksTab = () => {
   const [credential, setCredential] = useState<GeneratedCredential | null>(null)
   const [channelDraft, setChannelDraft] = useState({ code: '', name: '', location: '', type: 'storefront' as SalesChannelRecord['channel_type'], currency: 'GHS' })
   const [clientName, setClientName] = useState('')
+  const [clientWebsiteOrigin, setClientWebsiteOrigin] = useState('')
   const [clientScopes, setClientScopes] = useState<string[]>(['catalog:read', 'availability:read'])
   const [webhookUrl, setWebhookUrl] = useState('')
   const [selectedEvents, setSelectedEvents] = useState<string[]>(['product.updated', 'availability.changed', 'order.created', 'order.updated'])
@@ -165,10 +166,28 @@ const ApiWebhooksTab = () => {
     setSaving(true)
 
     try {
-      const result = await createChannelClient(Number(channelId), { name: clientName.trim(), scopes: clientScopes })
+      const websiteOrigin = clientWebsiteOrigin.trim()
+      let allowedOrigins: string[] | undefined
+
+      if (websiteOrigin) {
+        const parsedOrigin = new URL(websiteOrigin)
+
+        if (!['http:', 'https:'].includes(parsedOrigin.protocol) || parsedOrigin.pathname !== '/' || parsedOrigin.search || parsedOrigin.hash) {
+          throw new Error('Enter only the website origin, such as https://shop.example.com.')
+        }
+
+        allowedOrigins = [parsedOrigin.origin]
+      }
+
+      const result = await createChannelClient(Number(channelId), {
+        name: clientName.trim(),
+        scopes: clientScopes,
+        ...(allowedOrigins ? { allowed_origins: allowedOrigins } : {}),
+      })
 
       setCredential(result)
       setClientName('')
+      setClientWebsiteOrigin('')
       await loadChannelDetails(Number(channelId))
       toast.success('API client created. Copy its secret now.')
     } catch (cause) {
@@ -308,7 +327,7 @@ const ApiWebhooksTab = () => {
           {channels.length > 0 && (
             <Field className='max-w-md'>
               <FieldLabel>Manage channel</FieldLabel>
-              <Select value={channelId} onValueChange={value => setChannelId(value ?? '')}>
+              <Select value={channelId} items={channels.map(channel => ({ value: String(channel.id), label: `${channel.name} · ${channel.code}` }))} onValueChange={value => setChannelId(value ?? '')}>
                 <SelectTrigger><SelectValue placeholder='Choose a sales channel' /></SelectTrigger>
                 <SelectContent><SelectGroup>{channels.map(channel => <SelectItem key={channel.id} value={String(channel.id)}>{channel.name} · {channel.code}</SelectItem>)}</SelectGroup></SelectContent>
               </Select>
@@ -318,8 +337,8 @@ const ApiWebhooksTab = () => {
             <FieldGroup className='grid gap-3 sm:grid-cols-2 lg:grid-cols-3'>
               <Field><FieldLabel htmlFor='channel-name'>New channel name</FieldLabel><Input id='channel-name' required value={channelDraft.name} onChange={event => setChannelDraft({ ...channelDraft, name: event.target.value })} placeholder='Online storefront' /></Field>
               <Field><FieldLabel htmlFor='channel-code'>Channel code</FieldLabel><Input id='channel-code' required pattern='[A-Za-z0-9_-]+' value={channelDraft.code} onChange={event => setChannelDraft({ ...channelDraft, code: event.target.value })} placeholder='online-store' /></Field>
-              <Field><FieldLabel>Channel type</FieldLabel><Select value={channelDraft.type} onValueChange={value => setChannelDraft({ ...channelDraft, type: (value ?? 'storefront') as SalesChannelRecord['channel_type'] })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='storefront'>Storefront</SelectItem><SelectItem value='marketplace'>Marketplace</SelectItem><SelectItem value='shop_pos'>POS</SelectItem></SelectGroup></SelectContent></Select></Field>
-              <Field><FieldLabel>Stock location</FieldLabel><Select value={channelDraft.location} onValueChange={value => setChannelDraft({ ...channelDraft, location: value ?? '' })}><SelectTrigger><SelectValue placeholder='Choose a location' /></SelectTrigger><SelectContent><SelectGroup>{locations.filter(location => location.is_active).map(location => <SelectItem key={location.id} value={String(location.id)}>{location.name}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
+              <Field><FieldLabel>Channel type</FieldLabel><Select value={channelDraft.type} items={[{ value: 'storefront', label: 'Storefront' }, { value: 'marketplace', label: 'Marketplace' }, { value: 'shop_pos', label: 'POS' }]} onValueChange={value => setChannelDraft({ ...channelDraft, type: (value ?? 'storefront') as SalesChannelRecord['channel_type'] })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='storefront'>Storefront</SelectItem><SelectItem value='marketplace'>Marketplace</SelectItem><SelectItem value='shop_pos'>POS</SelectItem></SelectGroup></SelectContent></Select></Field>
+              <Field><FieldLabel>Stock location</FieldLabel><Select value={channelDraft.location} items={locations.filter(location => location.is_active).map(location => ({ value: String(location.id), label: location.name }))} onValueChange={value => setChannelDraft({ ...channelDraft, location: value ?? '' })}><SelectTrigger><SelectValue placeholder='Choose a location' /></SelectTrigger><SelectContent><SelectGroup>{locations.filter(location => location.is_active).map(location => <SelectItem key={location.id} value={String(location.id)}>{location.name}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
               <Field><FieldLabel htmlFor='channel-currency'>Currency</FieldLabel><Input id='channel-currency' required maxLength={3} value={channelDraft.currency} onChange={event => setChannelDraft({ ...channelDraft, currency: event.target.value })} /></Field>
             </FieldGroup>
             <div className='mt-3'><Button type='submit' disabled={saving || !channelDraft.location}><Plus data-icon='inline-start' />Create channel</Button></div>
@@ -348,12 +367,13 @@ const ApiWebhooksTab = () => {
               <CardContent className='flex flex-col gap-4'>
                 <form onSubmit={event => void submitClient(event)} className='flex flex-col gap-3'>
                   <Field><FieldLabel htmlFor='client-name'>Client name</FieldLabel><Input id='client-name' required value={clientName} onChange={event => setClientName(event.target.value)} placeholder='WooCommerce production' /></Field>
+                  <Field><FieldLabel htmlFor='client-origin'>Website origin (optional)</FieldLabel><Input id='client-origin' type='url' value={clientWebsiteOrigin} onChange={event => setClientWebsiteOrigin(event.target.value)} placeholder='https://shop.example.com' /><FieldDescription>Origin only — no page path. API secrets must stay on your website server, not in browser code.</FieldDescription></Field>
                   <Field><FieldLabel>Permissions (scopes)</FieldLabel><FieldGroup className='grid gap-2 sm:grid-cols-2'>{scopes.map(scope => <label key={scope} className='flex items-center gap-2 rounded-md border p-2 text-sm'><Checkbox checked={clientScopes.includes(scope)} onCheckedChange={checked => setClientScopes(current => checked === true ? [...current, scope] : current.filter(item => item !== scope))} /><span>{scope}</span></label>)}</FieldGroup></Field>
                   <Button type='submit' disabled={saving || !clientScopes.length}><Plus data-icon='inline-start' />Create API client</Button>
                 </form>
                 <div className='flex flex-col divide-y rounded-md border'>
                   {clients.map(client => <div key={client.id} className='flex flex-wrap items-center justify-between gap-3 p-3'>
-                    <div><p className='font-medium'>{client.name} <Badge variant={client.is_active ? 'default' : 'outline'}>{client.is_active ? 'Active' : 'Revoked'}</Badge></p><p className='text-xs text-muted-foreground'>Key ID: {client.key_id} · {client.scopes.join(', ')}</p></div>
+                    <div><p className='font-medium'>{client.name} <Badge variant={client.is_active ? 'default' : 'outline'}>{client.is_active ? 'Active' : 'Revoked'}</Badge></p><p className='text-xs text-muted-foreground'>Key ID: {client.key_id} · {client.scopes.join(', ')}</p>{client.allowed_origins?.length ? <p className='mt-1 text-xs text-muted-foreground'>Website origin: {client.allowed_origins.join(', ')}</p> : null}</div>
                     <div className='flex gap-2'><Button size='sm' variant='outline' disabled={!client.is_active} onClick={() => void rotateClient(client)}><RotateCw data-icon='inline-start' />Rotate</Button>{client.is_active && <Button size='sm' variant='ghost' onClick={() => void toggleClient(client)}>Revoke</Button>}</div>
                   </div>)}
                   {!clients.length && <p className='p-4 text-sm text-muted-foreground'>No API clients have been issued for this channel.</p>}

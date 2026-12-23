@@ -19,7 +19,7 @@ export type OfflineStockConflict = {
     client_order_id: string | null
     client_completed_at: string | null
   }
-  product?: { id: number; name: string; sku: string }
+  product?: { id: number; name: string; sku: string; media?: { url: string; alt_text: string | null; media_type: string }[] }
   variant?: { id: number; sku: string } | null
   location?: { id: number; name: string; code: string }
   resolver?: { id: number; name: string } | null

@@ -92,6 +92,7 @@ const ProviderIntegrationsTab = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [savingDriver, setSavingDriver] = useState<ManagedDriver | null>(null)
+  const [credentialInputResetKey, setCredentialInputResetKey] = useState(0)
   const [testingId, setTestingId] = useState<number | null>(null)
   const [emailRecipient, setEmailRecipient] = useState('')
   const [smsRecipient, setSmsRecipient] = useState('')
@@ -230,6 +231,7 @@ const ProviderIntegrationsTab = () => {
       patchForm(driver, { credentials: {} })
       toast.success(`${fieldLabel[driver]} settings saved.`)
       await loadData()
+      setCredentialInputResetKey(version => version + 1)
     } catch (error) {
       toast.error(getErrorMessage(error))
     } finally {
@@ -341,6 +343,7 @@ const ProviderIntegrationsTab = () => {
           <CardContent className='space-y-5'>
             <FieldGroup>
               <CredentialInput
+                resetKey={credentialInputResetKey}
                 label='Secret key'
                 configured={paystack?.credential_fields.includes('secret_key') ?? false}
                 value={forms.paystack.credentials.secret_key ?? ''}
@@ -348,6 +351,7 @@ const ProviderIntegrationsTab = () => {
                 required={!paystack}
               />
               <CredentialInput
+                resetKey={credentialInputResetKey}
                 label='Public key (optional)'
                 configured={paystack?.credential_fields.includes('public_key') ?? false}
                 value={forms.paystack.credentials.public_key ?? ''}
@@ -423,6 +427,7 @@ const ProviderIntegrationsTab = () => {
           <CardContent className='space-y-4'>
             <FieldGroup className='grid gap-3 sm:grid-cols-2'>
               <CredentialInput
+                resetKey={credentialInputResetKey}
                 label='Merchant ID'
                 configured={expresspay?.credential_fields.includes('merchant_id') ?? false}
                 value={forms.expresspay.credentials.merchant_id ?? ''}
@@ -430,6 +435,7 @@ const ProviderIntegrationsTab = () => {
                 required={!expresspay}
               />
               <CredentialInput
+                resetKey={credentialInputResetKey}
                 label='API key'
                 configured={expresspay?.credential_fields.includes('api_key') ?? false}
                 value={forms.expresspay.credentials.api_key ?? ''}
@@ -477,6 +483,7 @@ const ProviderIntegrationsTab = () => {
           <CardContent className='space-y-4'>
             <FieldGroup className='grid gap-3 sm:grid-cols-2'>
               <CredentialInput
+                resetKey={credentialInputResetKey}
                 label='Hubtel API ID'
                 configured={hubtelCheckout?.credential_fields.includes('api_id') ?? false}
                 value={forms.hubtel_checkout.credentials.api_id ?? ''}
@@ -484,6 +491,7 @@ const ProviderIntegrationsTab = () => {
                 required={!hubtelCheckout}
               />
               <CredentialInput
+                resetKey={credentialInputResetKey}
                 label='Hubtel API key'
                 configured={hubtelCheckout?.credential_fields.includes('api_key') ?? false}
                 value={forms.hubtel_checkout.credentials.api_key ?? ''}
@@ -548,7 +556,7 @@ const ProviderIntegrationsTab = () => {
               />
               <PlainInput label='Port' type='number' value={forms.smtp.credentials.port ?? ''} onChange={value => patchForm('smtp', { credentials: { ...forms.smtp.credentials, port: value } })} placeholder='587' />
               <PlainInput label='Username' value={forms.smtp.credentials.username ?? ''} onChange={value => patchForm('smtp', { credentials: { ...forms.smtp.credentials, username: value } })} />
-              <CredentialInput label='Password' configured={smtp?.credential_fields.includes('password') ?? false} value={forms.smtp.credentials.password ?? ''} onChange={value => patchForm('smtp', { credentials: { ...forms.smtp.credentials, password: value } })} required={!smtp} />
+              <CredentialInput resetKey={credentialInputResetKey} label='Password' configured={smtp?.credential_fields.includes('password') ?? false} value={forms.smtp.credentials.password ?? ''} onChange={value => patchForm('smtp', { credentials: { ...forms.smtp.credentials, password: value } })} required={!smtp} />
               <PlainInput label='Sender email' type='email' value={forms.smtp.credentials.from_address ?? ''} onChange={value => patchForm('smtp', { credentials: { ...forms.smtp.credentials, from_address: value } })} />
               <PlainInput label='Sender name' value={forms.smtp.credentials.from_name ?? ''} onChange={value => patchForm('smtp', { credentials: { ...forms.smtp.credentials, from_name: value } })} />
               <Field>
@@ -597,7 +605,7 @@ const ProviderIntegrationsTab = () => {
           <CardContent className='space-y-4'>
             <FieldGroup className='grid gap-3 sm:grid-cols-2'>
               <PlainInput label='Hubtel client ID' value={forms.hubtel_sms.credentials.client_id ?? ''} onChange={value => patchForm('hubtel_sms', { credentials: { ...forms.hubtel_sms.credentials, client_id: value } })} />
-              <CredentialInput label='Hubtel client secret' configured={hubtelSms?.credential_fields.includes('client_secret') ?? false} value={forms.hubtel_sms.credentials.client_secret ?? ''} onChange={value => patchForm('hubtel_sms', { credentials: { ...forms.hubtel_sms.credentials, client_secret: value } })} required={!hubtelSms} />
+              <CredentialInput resetKey={credentialInputResetKey} label='Hubtel client secret' configured={hubtelSms?.credential_fields.includes('client_secret') ?? false} value={forms.hubtel_sms.credentials.client_secret ?? ''} onChange={value => patchForm('hubtel_sms', { credentials: { ...forms.hubtel_sms.credentials, client_secret: value } })} required={!hubtelSms} />
               <PlainInput label='Approved sender ID' value={forms.hubtel_sms.senderId} onChange={value => patchForm('hubtel_sms', { senderId: value })} />
             </FieldGroup>
             <ProviderToggles driver='hubtel_sms' form={forms.hubtel_sms} onChange={patch => patchForm('hubtel_sms', patch)} />
@@ -625,33 +633,57 @@ const ProviderIntegrationsTab = () => {
 }
 
 function CredentialInput({
+  resetKey,
   label,
   configured,
   value,
   onChange,
   required,
 }: {
+  resetKey: number
   label: string
   configured: boolean
   value: string
   onChange: (value: string) => void
   required: boolean
 }) {
+  const [replacementSession, setReplacementSession] = useState<number | null>(null)
+  const replacing = replacementSession === resetKey
+
+  const inputId = `credential-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+
   return (
     <Field>
       <div className='flex items-center justify-between gap-2'>
-        <FieldLabel htmlFor={`credential-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{label}</FieldLabel>
+        <FieldLabel htmlFor={inputId}>{label}</FieldLabel>
         {configured && <Badge variant='secondary' className='text-xs'><CheckCircle2 className='size-3' /> Configured</Badge>}
       </div>
-      <Input
-        id={`credential-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
-        type='password'
-        autoComplete='new-password'
-        value={value}
-        required={required}
-        placeholder={configured ? 'Leave blank to keep the saved value' : 'Enter credential'}
-        onChange={event => onChange(event.target.value)}
-      />
+      {configured && !replacing ? (
+        <div className='flex flex-col gap-2'>
+          <Input id={inputId} type='text' value='••••••••••••' readOnly aria-label={`${label}, saved value masked`} />
+          <Button type='button' variant='outline' size='sm' className='self-start' onClick={() => { onChange(''); setReplacementSession(resetKey) }}>
+            Replace saved value
+          </Button>
+        </div>
+      ) : (
+        <div className='flex flex-col gap-2'>
+          <Input
+            id={inputId}
+            type='password'
+            autoComplete='new-password'
+            value={value}
+            required={required}
+            placeholder='Enter credential'
+            onChange={event => onChange(event.target.value)}
+          />
+          {configured && replacing && (
+            <Button type='button' variant='ghost' size='sm' className='self-start' onClick={() => { onChange(''); setReplacementSession(null) }}>
+              Keep saved value
+            </Button>
+          )}
+        </div>
+      )}
+      {configured && <FieldDescription>The saved value is encrypted and masked. Enter a new value only to replace it.</FieldDescription>}
     </Field>
   )
 }

@@ -284,6 +284,12 @@ const DepartmentSettingsTab = () => {
                 <FieldLabel htmlFor='department-parent'>Parent department</FieldLabel>
                 <Select
                   value={draft.parent_id ? String(draft.parent_id) : 'none'}
+                  items={[
+                    { value: 'none', label: 'Top level' },
+                    ...departments
+                      .filter(department => department.is_active && department.id !== editingDepartment?.id)
+                      .map(department => ({ value: String(department.id), label: department.name })),
+                  ]}
                   onValueChange={value =>
                     value &&
                     setDraft({

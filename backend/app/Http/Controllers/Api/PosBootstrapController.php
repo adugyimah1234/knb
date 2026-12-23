@@ -66,6 +66,10 @@ class PosBootstrapController extends Controller
                     ->where('is_active', true)
                     ->orderBy('position')
                     ->orderBy('id'),
+                'media' => fn ($query) => $query
+                    ->where('media_type', 'image')
+                    ->orderBy('sort_order')
+                    ->orderBy('id'),
                 'locationStocks',
                 'variants.attributeValues.attribute',
             ])
@@ -121,6 +125,12 @@ class PosBootstrapController extends Controller
                     'unit_price' => $product->price,
                     'unit_price_by_currency' => $ratesByCurrency->map(fn (float $rate) => number_format((float) $product->price / $rate, 2, '.', ''))->all(),
                     'available_quantity' => $availableQuantity,
+                    'image' => $product->media->first()
+                        ? [
+                            'url' => $product->media->first()->url,
+                            'alt_text' => $product->media->first()->alt_text ?: $product->name,
+                        ]
+                        : null,
                     'variants' => $variants,
                     'tax_rates' => $product->taxRates->map(fn ($taxRate) => [
                         'name' => $taxRate->name,

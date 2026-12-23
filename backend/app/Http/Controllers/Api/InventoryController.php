@@ -32,6 +32,7 @@ class InventoryController extends Controller
                 'sale:id,sale_number,client_order_id,client_completed_at',
                 'saleItem:id,sale_id,product_id,quantity',
                 'product:id,name,sku',
+                'product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
                 'variant:id,product_id,sku',
                 'location:id,name,code',
                 'resolver:id,name',
@@ -83,7 +84,13 @@ class InventoryController extends Controller
         ]);
 
         $movements = InventoryMovement::query()
-            ->with(['product:id,name,sku', 'variant:id,product_id,sku', 'user:id,name', 'location:id,name,code'])
+            ->with([
+                'product:id,name,sku',
+                'product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
+                'variant:id,product_id,sku',
+                'user:id,name',
+                'location:id,name,code',
+            ])
             ->when($request->filled('product_id'), fn ($query) => $query->where('product_id', $request->integer('product_id')))
             ->when($request->filled('product_variant_id'), fn ($query) => $query->where('product_variant_id', $request->integer('product_variant_id')))
             ->when($request->filled('store_location_id'), fn ($query) => $query->where('store_location_id', $request->integer('store_location_id')))
@@ -104,7 +111,12 @@ class InventoryController extends Controller
         ]);
 
         $stock = LocationStock::query()
-            ->with(['product:id,name,sku,unit', 'variant:id,product_id,sku', 'location:id,name,code'])
+            ->with([
+                'product:id,name,sku,unit',
+                'product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
+                'variant:id,product_id,sku',
+                'location:id,name,code',
+            ])
             ->when(
                 $request->filled('product_variant_id'),
                 fn ($query) => $query->where('product_variant_id', $request->integer('product_variant_id')),

@@ -10,6 +10,15 @@ export type SupplierRecord = {
   address: string | null
   tax_id: string | null
   is_active: boolean
+  portal_account?: {
+    email: string
+    is_active: boolean
+    is_activated: boolean
+    last_login_at: string | null
+  } | null
+  available_supplies_count?: number
+  total_supplies_count?: number
+  latest_supply_update_at?: string | null
 }
 
 export type SupplierPayload = Pick<
@@ -25,7 +34,7 @@ export type PurchaseOrderItem = {
   quantity_received: string
   unit_cost: string
   line_total: string
-  product: { id: number; name: string; sku: string; unit?: string }
+  product: { id: number; name: string; sku: string; unit?: string; media?: { url: string; alt_text: string | null; media_type: string }[] }
   variant?: ProductVariant | null
 }
 
@@ -43,7 +52,7 @@ export type PurchaseReceipt = {
     product_variant_id: number | null
     quantity: string
     unit_cost: string
-    product?: { id: number; name: string; sku: string }
+    product?: { id: number; name: string; sku: string; media?: { url: string; alt_text: string | null; media_type: string }[] }
     variant?: ProductVariant | null
   }[]
 }
@@ -64,11 +73,25 @@ export type PurchaseOrderRecord = {
   created_at: string
   ordered_at: string | null
   received_at: string | null
+  supplier_response_status: SupplierOrderResponseStatus
+  supplier_response_note: string | null
+  supplier_expected_at: string | null
+  supplier_tracking_reference: string | null
+  supplier_shipped_at: string | null
+  supplier_notification?: { sent: boolean; message: string | null }
   supplier?: { id: number; name: string }
   creator?: { id: number; name: string }
   location?: { id: number; name: string; code: string }
   items?: PurchaseOrderItem[]
   receipts?: PurchaseReceipt[]
+}
+
+export type SupplierOrderResponseStatus = 'pending' | 'accepted' | 'declined' | 'shipped'
+
+export type SupplierPortalInvitation = {
+  email: string
+  invitation_token: string
+  expires_at: string
 }
 
 export const getSuppliers = (page = 1, query = '') => {
@@ -84,6 +107,15 @@ export const createSupplier = (payload: SupplierPayload) =>
 
 export const updateSupplier = (id: number, payload: Partial<SupplierPayload>) =>
   apiRequest<SupplierRecord>(`/suppliers/${id}`, { method: 'PATCH', body: JSON.stringify(payload) })
+
+export const inviteSupplierPortal = (id: number) =>
+  apiRequest<SupplierPortalInvitation>(`/suppliers/${id}/portal-invitation`, { method: 'POST', body: '{}' })
+
+export const updateSupplierPortalAccess = (id: number, isActive: boolean) =>
+  apiRequest<SupplierRecord>(`/suppliers/${id}/portal-account`, {
+    method: 'PATCH',
+    body: JSON.stringify({ is_active: isActive }),
+  })
 
 export const getPurchaseOrders = (page = 1, status: PurchaseOrderStatus | '' = '') => {
   const search = new URLSearchParams({ page: String(page), per_page: '25' })

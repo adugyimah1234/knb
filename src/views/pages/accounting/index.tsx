@@ -567,10 +567,10 @@ const AccountingPage = () => {
 
       <Tabs defaultValue='overview'>
         <div className='overflow-x-auto'>
-          <TabsList className='h-9 w-max'>
-            <TabsTrigger value='overview'>Financial statements</TabsTrigger>
-            <TabsTrigger value='journals'>Journal entries</TabsTrigger>
-            <TabsTrigger value='setup'>Accounts & periods</TabsTrigger>
+          <TabsList className='h-9 w-max' data-tour='accounting-tabs'>
+            <TabsTrigger value='overview' data-tour='accounting-overview-tab'>Financial statements</TabsTrigger>
+            <TabsTrigger value='journals' data-tour='accounting-journals-tab'>Journal entries</TabsTrigger>
+            <TabsTrigger value='setup' data-tour='accounting-setup-tab'>Accounts & periods</TabsTrigger>
             <TabsTrigger value='posting'>Posting rules & exceptions</TabsTrigger>
             <TabsTrigger value='reconciliation'>Revaluation & tax</TabsTrigger>
             <TabsTrigger value='operations'>Payables & assets</TabsTrigger>
@@ -587,7 +587,7 @@ const AccountingPage = () => {
               <AlertDescription>{reportError}</AlertDescription>
             </Alert>
           )}
-          <Card>
+          <Card data-tour='accounting-statements'>
             <CardHeader>
               <CardTitle>Report dates</CardTitle>
               <CardDescription>Amounts are presented in the configured base currency.</CardDescription>
@@ -790,7 +790,7 @@ const AccountingPage = () => {
           </Card>
         </TabsContent>
 
-        <TabsContent value='journals' className='flex flex-col gap-4 pt-4'>
+        <TabsContent value='journals' className='flex flex-col gap-4 pt-4' data-tour='accounting-journals'>
           <Card>
             <CardHeader className='flex flex-row items-start justify-between gap-3'>
               <div>
@@ -882,7 +882,7 @@ const AccountingPage = () => {
           </Card>
         </TabsContent>
 
-        <TabsContent value='setup' className='grid gap-4 pt-4 xl:grid-cols-2'>
+        <TabsContent value='setup' className='grid gap-4 pt-4 xl:grid-cols-2' data-tour='accounting-setup'>
           <Card>
             <CardHeader className='flex flex-row items-start justify-between gap-3'>
               <div>

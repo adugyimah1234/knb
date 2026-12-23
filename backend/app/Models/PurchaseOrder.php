@@ -25,6 +25,11 @@ class PurchaseOrder extends Model
         'notes',
         'ordered_at',
         'received_at',
+        'supplier_response_status',
+        'supplier_response_note',
+        'supplier_expected_at',
+        'supplier_tracking_reference',
+        'supplier_shipped_at',
     ];
 
     protected function casts(): array
@@ -36,6 +41,8 @@ class PurchaseOrder extends Model
             'exchange_rate' => 'decimal:8',
             'ordered_at' => 'datetime',
             'received_at' => 'datetime',
+            'supplier_expected_at' => 'date',
+            'supplier_shipped_at' => 'datetime',
         ];
     }
 

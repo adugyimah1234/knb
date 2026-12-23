@@ -18,6 +18,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => \App\Http\Middleware\EnsureStaffRole::class,
             'permission' => \App\Http\Middleware\EnsurePermission::class,
             'active.staff' => \App\Http\Middleware\EnsureActiveStaff::class,
+            'supplier.portal' => \App\Http\Middleware\EnsureSupplierPortalAccount::class,
+            'storefront.enabled' => \App\Http\Middleware\EnsureStorefrontEnabled::class,
             'marketplace.key' => \App\Http\Middleware\ValidateMarketplaceKey::class,
             'integration.client' => \App\Http\Middleware\AuthenticateIntegrationClient::class,
             'integration.scope' => \App\Http\Middleware\EnsureIntegrationScope::class,

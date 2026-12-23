@@ -127,6 +127,8 @@ const nextDeliveryStatus: Record<DeliveryStatus, DeliveryStatus | null> = {
 
 const sourceLabel = (source: SaleSource) => sourceOptions.find(option => option.value === source)?.label ?? source
 
+const isInStoreSale = (source: SaleSource) => source === 'pos' || source === 'offline_pos'
+
 const statusLabel = (status: SaleStatus) => statusOptions.find(option => option.value === status)?.label ?? status
 
 const deliveryLabel = (status: DeliveryStatus | null) =>
@@ -545,7 +547,7 @@ const SalesPage = () => {
             <PackageCheck data-icon='inline-start' />
             Sales operations
           </div>
-          <h1 className='text-3xl font-semibold tracking-tight'>Sales & fulfillment</h1>
+          <h1 className='text-3xl font-semibold tracking-tight' data-tour='sales-heading'>Sales & fulfillment</h1>
           <p className='max-w-2xl text-sm text-muted-foreground'>
             Track POS and website orders, progress deliveries, and manage returns and refunds.
           </p>
@@ -567,15 +569,15 @@ const SalesPage = () => {
         </Alert>
       )}
 
-      <Card>
+      <Card data-tour='sales-order-register'>
         <CardHeader>
           <CardTitle>Order register</CardTitle>
           <CardDescription>
-            Search by order number, website reference, or customer. Delivery changes follow the configured fulfillment sequence.
+            Search by order number, website reference, or customer. POS sales are in-store; fulfillment tracking is for delivery orders.
           </CardDescription>
         </CardHeader>
         <CardContent className='flex flex-col gap-5'>
-          <FieldGroup className='grid gap-3 md:grid-cols-2 xl:grid-cols-6'>
+          <FieldGroup className='grid gap-3 md:grid-cols-2 xl:grid-cols-6' data-tour='sales-filters'>
             <Field className='xl:col-span-2'>
               <FieldLabel htmlFor='sales-search'>Search</FieldLabel>
               <div className='relative'>
@@ -736,7 +738,9 @@ const SalesPage = () => {
                           <Badge variant={sale.delivery_status === 'delivered' ? 'secondary' : 'outline'}>
                             {deliveryLabel(sale.delivery_status)}
                           </Badge>
-                        ) : <span className='text-sm text-muted-foreground'>—</span>}
+                        ) : isInStoreSale(sale.source) ? (
+                          <Badge variant='secondary'>In-store</Badge>
+                        ) : <span className='text-sm text-muted-foreground'>Not set</span>}
                       </TableCell>
                       <TableCell className='text-right font-medium'>{formatMoney(sale.total, sale.currency)}</TableCell>
                       <TableCell className='text-muted-foreground'>{formatDate(sale.created_at)}</TableCell>
@@ -803,6 +807,9 @@ const SalesPage = () => {
                     <Badge variant={statusVariant(selectedSale.status)}>{statusLabel(selectedSale.status)}</Badge>
                     {selectedSale.delivery_status && (
                       <Badge variant='outline'>{deliveryLabel(selectedSale.delivery_status)}</Badge>
+                    )}
+                    {!selectedSale.delivery_status && isInStoreSale(selectedSale.source) && (
+                      <Badge variant='secondary'>In-store · no delivery required</Badge>
                     )}
                   </div>
                   <Button

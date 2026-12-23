@@ -151,13 +151,13 @@ export type TaxRatePayload = Pick<
   'name' | 'code' | 'rate' | 'is_compound' | 'position' | 'is_active'
 >
 
-export type ProviderDriver = 'paystack' | 'hubtel_checkout' | 'expresspay' | 'hubtel_sms' | 'smtp'
+export type ProviderDriver = 'paystack' | 'hubtel_checkout' | 'expresspay' | 'hubtel_sms' | 'smtp' | 'gemini'
 
 export type ProviderIntegrationRecord = {
   id: number
   code: string
   name: string
-  category: 'payment' | 'sms' | 'email'
+  category: 'payment' | 'sms' | 'email' | 'ai'
   driver: ProviderDriver
   configuration: Record<string, unknown> | null
   credential_fields: string[]
@@ -196,6 +196,73 @@ export type NotificationTemplateRecord = {
 export type NotificationTemplatePayload = Partial<
   Pick<NotificationTemplateRecord, 'name' | 'subject' | 'body' | 'is_active'>
 >
+
+export type GeneralSettingsRecord = {
+  app_name: string
+  business_name: string
+  legal_name: string
+  business_email: string
+  business_phone: string
+  business_website: string
+  business_address: string
+  business_city: string
+  business_region: string
+  business_country: string
+  business_tax_id: string
+  receipt_heading: string
+  receipt_tax_notice: string
+  receipt_footer: string
+  receipt_paper_width: '58mm' | '80mm'
+  receipt_show_logo: boolean
+  receipt_show_business_contact: boolean
+  receipt_show_customer: boolean
+  receipt_show_cashier: boolean
+  receipt_show_tax_breakdown: boolean
+  receipt_show_payment_details: boolean
+  logo_url: string | null
+  favicon_url: string | null
+}
+
+export type GeneralSettingsPayload = Omit<GeneralSettingsRecord, 'logo_url' | 'favicon_url'>
+
+export const getGeneralSettings = () =>
+  apiRequest<GeneralSettingsRecord>('/admin/general-settings')
+
+export const getPublicGeneralSettings = () =>
+  apiRequest<GeneralSettingsRecord>('/general-settings/public')
+
+export const saveGeneralSettings = (payload: GeneralSettingsPayload) =>
+  apiRequest<GeneralSettingsRecord>('/admin/general-settings', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+
+export const uploadGeneralSettingsAsset = (asset: 'logo' | 'favicon', file: File) => {
+  const form = new FormData()
+
+  form.append('file', file)
+
+  return apiRequest<GeneralSettingsRecord>(`/admin/general-settings/assets/${asset}`, {
+    method: 'POST',
+    body: form,
+  })
+}
+
+export const deleteGeneralSettingsAsset = (asset: 'logo' | 'favicon') =>
+  apiRequest<GeneralSettingsRecord>(`/admin/general-settings/assets/${asset}`, { method: 'DELETE' })
+
+export type WebsiteSettingsRecord = {
+  storefront_enabled: boolean
+}
+
+export const getWebsiteSettings = () =>
+  apiRequest<WebsiteSettingsRecord>('/admin/website-settings')
+
+export const saveWebsiteSettings = (payload: WebsiteSettingsRecord) =>
+  apiRequest<WebsiteSettingsRecord>('/admin/website-settings', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
 
 const getAllPages = async <T,>(path: string): Promise<T[]> => {
   const records: T[] = []
@@ -433,7 +500,10 @@ export const setChannelProductPublished = (channelId: number, productId: number,
 export const getChannelClients = (channelId: number) =>
   apiRequest<ApiClientRecord[]>(`/admin/sales-channels/${channelId}/clients`)
 
-export const createChannelClient = (channelId: number, payload: { name: string; scopes: string[] }) =>
+export const createChannelClient = (
+  channelId: number,
+  payload: { name: string; scopes: string[]; allowed_origins?: string[] }
+) =>
   apiRequest<GeneratedCredential>(`/admin/sales-channels/${channelId}/clients`, { method: 'POST', body: JSON.stringify(payload) })
 
 export const rotateChannelClient = (channelId: number, clientId: number) =>

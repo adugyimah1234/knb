@@ -8,15 +8,18 @@ use App\Models\ProductVariant;
 use App\Models\PurchaseReceipt;
 use App\Models\PurchaseOrder;
 use App\Models\StoreLocation;
+use App\Models\SupplierProduct;
 use App\Services\InventoryStockService;
 use App\Services\AccountingPostingService;
 use App\Services\CurrencyService;
+use App\Services\SmtpEmailService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class PurchaseOrderController extends Controller
 {
@@ -113,10 +116,33 @@ class PurchaseOrderController extends Controller
                     'unit_cost' => $item['unit_cost'],
                     'line_total' => number_format($item['line_total'] / 100, 2, '.', ''),
                 ]);
+                $supplierProductQuery = SupplierProduct::query()
+                    ->where('supplier_id', $order->supplier_id)
+                    ->where('product_id', $item['product_id']);
+                $variantId = $item['product_variant_id'] ?? null;
+                $variantId
+                    ? $supplierProductQuery->where('product_variant_id', $variantId)
+                    : $supplierProductQuery->whereNull('product_variant_id');
+                $supplierProduct = $supplierProductQuery->first();
+                if ($supplierProduct) {
+                    $supplierProduct->update(['unit_cost' => $item['unit_cost']]);
+                } else {
+                    SupplierProduct::create([
+                        'supplier_id' => $order->supplier_id,
+                        'product_id' => $item['product_id'],
+                        'product_variant_id' => $variantId,
+                        'supplier_sku' => null,
+                        'unit_cost' => $item['unit_cost'],
+                        'minimum_order_quantity' => 1,
+                        'is_preferred' => false,
+                        'is_active' => true,
+                    ]);
+                }
             }
 
             return $order->load([
                 'items.product:id,name,sku',
+                'items.product.media:id,product_id,disk,path,alt_text,media_type,sort_order',
                 'items.variant:id,product_id,sku',
                 'supplier:id,name',
                 'creator:id,name',
@@ -132,25 +158,43 @@ class PurchaseOrderController extends Controller
         return response()->json([
             'data' => $purchaseOrder->load([
                 'items.product',
+                'items.product.media',
                 'items.variant',
                 'supplier',
                 'creator:id,name',
                 'location:id,name,code',
                 'receipts.items.product',
+                'receipts.items.product.media',
                 'receipts.items.variant',
             ]),
         ]);
     }
 
-    public function send(PurchaseOrder $purchaseOrder): JsonResponse
+    public function send(PurchaseOrder $purchaseOrder, SmtpEmailService $emailService): JsonResponse
     {
         if ($purchaseOrder->status !== 'draft') {
             throw ValidationException::withMessages(['status' => ['Only draft orders can be sent to a supplier.']]);
         }
 
         $purchaseOrder->update(['status' => 'ordered', 'ordered_at' => now()]);
+        $portalAccount = $purchaseOrder->supplier->portalAccount;
+        $notification = ['sent' => false, 'message' => null];
+        if ($portalAccount?->is_active && $portalAccount->is_activated) {
+            try {
+                $notification['sent'] = $emailService->sendSupplierPurchaseOrder($portalAccount, $purchaseOrder);
+                $notification['message'] = $notification['sent']
+                    ? null
+                    : 'No enabled SMTP integration is configured; the order is available in the supplier portal.';
+            } catch (Throwable $exception) {
+                report($exception);
+                $notification['message'] = 'The order was marked as sent, but email notification failed. Please contact the supplier or retry after checking email settings.';
+            }
+        }
 
-        return response()->json(['data' => $purchaseOrder->refresh()]);
+        $data = $purchaseOrder->refresh()->toArray();
+        $data['supplier_notification'] = $notification;
+
+        return response()->json(['data' => $data]);
     }
 
     public function receive(
@@ -242,12 +286,19 @@ class PurchaseOrderController extends Controller
             ]);
             $accountingPostingService->recordPurchaseReceipt($receipt);
 
-            return $receipt->load(['items.product', 'items.variant', 'location:id,name,code', 'receiver:id,name']);
+            return $receipt->load([
+                'items.product',
+                'items.product.media',
+                'items.variant',
+                'location:id,name,code',
+                'receiver:id,name',
+            ]);
         });
 
         return response()->json([
             'data' => $purchaseOrder->refresh()->load([
                 'items.product',
+                'items.product.media',
                 'items.variant',
                 'supplier',
                 'location:id,name,code',
