@@ -20,9 +20,9 @@ const PagesLayout = ({ children }: Readonly<{ children: ReactNode }>) => {
         <Suspense>
           <Sidebar />
         </Suspense>
-        <SidebarInset className='flex flex-1 flex-col'>
+        <SidebarInset className='flex min-w-0 flex-1 flex-col'>
           <Header />
-          <main className='mx-auto size-full max-w-360 flex-1 bg-background px-4 py-6 sm:px-6'>{children}</main>
+          <main className='mx-auto w-full min-w-0 max-w-360 flex-1 bg-background px-4 py-6 sm:px-6'>{children}</main>
           <Toaster />
           <Footer />
         </SidebarInset>

@@ -639,8 +639,7 @@ const CatalogPage = () => {
           </div>
         </CardHeader>
         <CardContent>
-          <div className='overflow-x-auto'>
-            <Table className='min-w-[1450px]'>
+          <Table className='min-w-[1450px]'>
               <TableHeader><TableRow>
                 <TableHead className='w-10'><Checkbox aria-label='Select all products on this page' checked={products.length > 0 && selectedProductIds.length === products.length} onCheckedChange={checked => setSelectedProductIds(checked === true ? products.map(product => product.id) : [])} /></TableHead>
                 <TableHead>Product</TableHead><TableHead>SKU</TableHead><TableHead>GTIN, UPC, EAN or ISBN</TableHead><TableHead>Stock</TableHead><TableHead>Price</TableHead><TableHead>Categories</TableHead><TableHead>Tags</TableHead><TableHead>Featured</TableHead><TableHead>Product brands</TableHead><TableHead>Date</TableHead><TableHead>Views: 30 days</TableHead><TableHead className='text-right'>Actions</TableHead>
@@ -673,8 +672,7 @@ const CatalogPage = () => {
                   })}
                 {!loading && products.length === 0 && <TableRow><TableCell colSpan={13} className='py-12 text-center text-muted-foreground'>{query ? 'No products match this search.' : 'No products have been added yet.'}</TableCell></TableRow>}
               </TableBody>
-            </Table>
-          </div>
+          </Table>
           <div className='flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between'>
             <div className='flex flex-wrap items-center gap-2'>
               <p className='text-sm text-muted-foreground'>{selectedProductIds.length ? `${selectedProductIds.length} selected · ` : ''}{total} products · Page {page} of {lastPage}</p>
