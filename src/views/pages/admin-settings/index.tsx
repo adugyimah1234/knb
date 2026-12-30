@@ -57,7 +57,7 @@ const settingsGroups: SettingsGroup[] = [
       { key: 'store', label: 'Store identity' },
       { key: 'brand', label: 'Brand assets' },
       { key: 'receipt', label: 'Receipt settings' },
-      { key: 'theme', label: 'Company theme' },
+      { key: 'theme', label: 'Theme' },
       { key: 'locations', label: 'Locations' },
       { key: 'tax', label: 'Tax & currency' },
       { key: 'delivery', label: 'Delivery' },

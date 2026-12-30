@@ -347,6 +347,18 @@ export type SaleRecord = {
   cashier?: { id: number; name: string } | null
   customer?: CustomerRecord | null
   rider?: { id: number; name: string } | null
+  addresses?: {
+    address_type: string
+    first_name: string | null
+    last_name: string | null
+    address_line_1: string | null
+    address_line_2: string | null
+    city: string | null
+    state: string | null
+    postcode: string | null
+    country: string | null
+    phone: string | null
+  }[]
   items?: SaleItemRecord[]
   payments?: {
     id: number
@@ -589,13 +601,16 @@ export const getSales = (filters: {
 
 export const getSale = (saleId: number) => apiRequest<SaleRecord>(`/sales/${saleId}`)
 
+export const getDeliveryShipments = (page = 1) =>
+  apiRequest<PaginatedData<SaleRecord>>(`/delivery/shipments?per_page=25&page=${page}`)
+
 export const getDeliveryRiders = () => apiRequest<DeliveryRider[]>('/delivery/riders')
 
 export const updateSaleDelivery = (
   saleId: number,
   delivery: {
     delivery_status: DeliveryStatus
-    rider_id: number | null
+    rider_id?: number | null
     carrier_name?: string
     carrier_tracking_number?: string
   }

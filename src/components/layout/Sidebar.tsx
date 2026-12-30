@@ -3,7 +3,7 @@
 // React Imports
 import { type ComponentType } from 'react'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
 // Next Imports
 import Link from 'next/link'
@@ -57,10 +57,39 @@ import { useBranding } from '@/components/shared/BrandingProvider'
 import { cn } from '@/lib/utils'
 
 import { getNavApps } from '@/lib/nav-apps'
+import { getStoredUserSnapshot, subscribeToAuthChanges } from '@/lib/retail-api'
+import { canAccessStaffPath, getStaffLandingPath, getStaffUserFromSnapshot, type StaffAccessUser } from '@/lib/staff-access'
 
 const isSubGroup = (item: MenuSubItem): item is MenuGroupSubItem => 'childItems' in item
 
 const isExternalLink = (href: string) => href.startsWith('http://') || href.startsWith('https://')
+
+const filterMenuItems = (items: MenuItem[], user: StaffAccessUser | null): MenuItem[] =>
+  items.flatMap((item): MenuItem[] => {
+    if (!('childItems' in item)) {
+      return user && canAccessStaffPath(item.href, user) ? [item] : []
+    }
+
+    const childItems = item.childItems?.flatMap((subItem): MenuSubItem[] => {
+      if ('childItems' in subItem) {
+        const leaves = subItem.childItems.filter(leaf => user && canAccessStaffPath(leaf.href, user))
+
+        return leaves.length > 0 ? [{ ...subItem, childItems: leaves }] : []
+      }
+
+      return user && canAccessStaffPath(subItem.href, user) ? [subItem] : []
+    }) ?? []
+
+    return childItems.length > 0
+      ? [{
+          icon: item.icon,
+          label: item.label,
+          childItems,
+          ...(item.badge ? { badge: item.badge } : {}),
+          ...(item.badgeClassName ? { badgeClassName: item.badgeClassName } : {}),
+        }]
+      : []
+  })
 
 // Key used to track the open state of a nested sub-group, namespaced by its parent
 // so two sub-groups sharing a label in different parents never collide.
@@ -444,6 +473,8 @@ const SidebarLayout = () => {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const { state, isMobile } = useSidebar()
+  const userSnapshot = useSyncExternalStore(subscribeToAuthChanges, getStoredUserSnapshot, () => '')
+  const staffUser = getStaffUserFromSnapshot(userSnapshot)
   const [isHydrated, setIsHydrated] = useState(false)
 
   // Remove this state when the nav-apps API is removed. Until then, this state is used to hold the external nav-apps fetched from the API JSON.
@@ -486,15 +517,17 @@ const SidebarLayout = () => {
 
   // Nav groups rendered in the sidebar.
   // Remove the externalApps branch when the nav-apps API is removed. Until then, this is used to merge external nav-apps into the "Apps" group.
-  const navGroups = useMemo(
-    () =>
-      externalApps.length > 0
-        ? navItems.map(item =>
-            item.groupLabel === 'Apps' ? { ...item, items: item.items.concat(externalApps) } : item
-          )
-        : navItems,
-    [externalApps]
-  )
+  const navGroups = useMemo(() => {
+    const groups = externalApps.length > 0
+      ? navItems.map(item =>
+          item.groupLabel === 'Apps' ? { ...item, items: item.items.concat(externalApps) } : item
+        )
+      : navItems
+
+    return groups
+      .map(group => ({ ...group, items: filterMenuItems(group.items, staffUser) }))
+      .filter(group => group.items.length > 0)
+  }, [externalApps, staffUser])
 
   const activeBranchKeys = useMemo(
     () => getActiveBranchKeys(navGroups, pathname, searchParams),
@@ -525,7 +558,7 @@ const SidebarLayout = () => {
             <SidebarMenuButton
               size='lg'
               className='gap-2.5 bg-transparent! [&>svg]:size-8'
-              render={<Link href={`${themeConfig.homePageUrl}`} />}
+              render={<Link href={staffUser ? getStaffLandingPath(staffUser) : themeConfig.homePageUrl} />}
             >
               {branding.logo_url ? (
                 <img src={branding.logo_url} alt='' className='size-8 shrink-0 object-contain' />

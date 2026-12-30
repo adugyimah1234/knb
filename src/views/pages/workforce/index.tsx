@@ -80,11 +80,27 @@ const weekRange = (offset: number) => {
   return { start, end, from: dateText(start), to: dateText(end) }
 }
 
-const displayDate = (date: string, options: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' }) =>
-  new Intl.DateTimeFormat('en-GH', options).format(new Date(`${date}T12:00:00`))
+const parseDate = (value: string | null | undefined) => {
+  if (!value) return null
 
-const displayTime = (date: string | null) =>
-  date ? new Intl.DateTimeFormat('en-GH', { hour: 'numeric', minute: '2-digit' }).format(new Date(date)) : '—'
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}T12:00:00`)
+    : new Date(value)
+
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+const displayDate = (value: string | null | undefined, options: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' }) => {
+  const date = parseDate(value)
+
+  return date ? new Intl.DateTimeFormat('en-GH', options).format(date) : '—'
+}
+
+const displayTime = (value: string | null) => {
+  const date = parseDate(value)
+
+  return date ? new Intl.DateTimeFormat('en-GH', { hour: 'numeric', minute: '2-digit' }).format(date) : '—'
+}
 
 const duration = (minutes: string | number | null) => {
   if (minutes === null) return '—'

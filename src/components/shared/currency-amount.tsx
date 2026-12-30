@@ -8,6 +8,20 @@ type CurrencyAmountProps = {
 }
 
 const CurrencyAmount = ({ amount, currency, className, locale = 'en-GH' }: CurrencyAmountProps) => {
+  if (currency === 'GHS') {
+    const formattedAmount = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Number(amount))
+
+    return (
+      <span className={cn('whitespace-nowrap tabular-nums', className)}>
+        <span className='mr-0.5 text-[0.65em] font-normal'>₵</span>
+        {formattedAmount}
+      </span>
+    )
+  }
+
   const parts = (() => {
     try {
       return new Intl.NumberFormat(locale, {

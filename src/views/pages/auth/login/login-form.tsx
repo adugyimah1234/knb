@@ -13,6 +13,7 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { signIn } from '@/lib/retail-api'
+import { getStaffLandingPath } from '@/lib/staff-access'
 
 const LoginForm = () => {
   const [isVisible, setIsVisible] = useState(false)
@@ -30,8 +31,9 @@ const LoginForm = () => {
     const password = String(formData.get('password') ?? '')
 
     try {
-      await signIn(email, password)
-      router.replace('/dashboard/orders')
+      const user = await signIn(email, password)
+
+      router.replace(getStaffLandingPath(user))
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Sign-in failed. Please try again.')
     } finally {

@@ -8,15 +8,9 @@ import {
   ArrowRight,
   ArrowUpRight,
   CalendarDays,
-  CircleDollarSign,
   Clock3,
   LoaderCircle,
-  Package,
   RefreshCw,
-  ShoppingBasket,
-  TrendingUp,
-  Users,
-  Wheat,
 } from 'lucide-react'
 import {
   Area,
@@ -68,7 +62,7 @@ import {
 const chartConfig = {
   total: {
     label: 'Sales',
-    color: 'var(--primary)',
+    color: 'var(--retail-sales)',
   },
 } satisfies ChartConfig
 
@@ -187,7 +181,7 @@ const RetailDashboard = () => {
         </div>
         <div className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4'>
           {Array.from({ length: 4 }, (_, index) => (
-            <Card key={index}>
+            <Card key={index} className='shadow-none ring-0'>
               <CardHeader>
                 <Skeleton className='h-4 w-28' />
                 <Skeleton className='mt-3 h-8 w-36' />
@@ -196,7 +190,7 @@ const RetailDashboard = () => {
           ))}
         </div>
         <div className='grid gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.9fr)]'>
-          <Card className='min-h-80'>
+          <Card className='min-h-80 shadow-none ring-0'>
             <CardHeader>
               <Skeleton className='h-5 w-36' />
               <Skeleton className='h-4 w-52' />
@@ -205,7 +199,7 @@ const RetailDashboard = () => {
               <Skeleton className='h-52 w-full' />
             </CardContent>
           </Card>
-          <Card className='min-h-80'>
+          <Card className='min-h-80 shadow-none ring-0'>
             <CardHeader>
               <Skeleton className='h-5 w-32' />
               <Skeleton className='h-4 w-48' />
@@ -249,26 +243,26 @@ const RetailDashboard = () => {
       value: dashboard.salesToday,
       currency: dashboard.baseCurrency,
       change: dashboard.salesChange,
-      icon: CircleDollarSign,
+      valueTone: 'text-emerald-800 dark:text-emerald-200',
     },
     {
       label: 'Transactions',
       value: dashboard.transactionsToday.toLocaleString('en-GH'),
       change: dashboard.transactionsChange,
-      icon: ShoppingBasket,
+      valueTone: 'text-sky-800 dark:text-sky-200',
     },
     {
       label: 'Average basket',
       value: dashboard.averageBasket,
       currency: dashboard.baseCurrency,
       change: dashboard.averageBasketChange,
-      icon: TrendingUp,
+      valueTone: 'text-amber-800 dark:text-amber-200',
     },
     {
       label: 'Customers served',
       value: dashboard.customersToday.toLocaleString('en-GH'),
       change: dashboard.customersChange,
-      icon: Users,
+      valueTone: 'text-teal-800 dark:text-teal-200',
     },
   ]
 
@@ -295,7 +289,7 @@ const RetailDashboard = () => {
   const salesChange = dashboard.weeklySalesChange
 
   return (
-    <div className='flex flex-col gap-6 pb-10'>
+    <div className='flex flex-col gap-6 pb-10 [--retail-sales:#17845B] dark:[--retail-sales:#67C997]'>
       <div className='flex flex-wrap items-end justify-between gap-4'>
         <div>
           <div className='mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground'>
@@ -327,32 +321,39 @@ const RetailDashboard = () => {
         </Alert>
       )}
 
-      <section aria-label='Today at a glance' className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4' data-tour='overview-metrics'>
-        {metrics.map(({ label, value, currency, change, icon: Icon }) => (
+      <section
+        aria-label='Today at a glance'
+        className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4'
+        data-tour='overview-metrics'
+      >
+        {metrics.map(({ label, value, currency, change, valueTone }) => (
           <Card
             key={label}
-            className='border border-border/60 bg-card text-card-foreground shadow-sm ring-0'
+            className='border-border/70 bg-card text-card-foreground shadow-none ring-0'
           >
             <CardHeader className='pb-2'>
               <CardDescription>{label}</CardDescription>
-              <CardAction className='rounded-md bg-primary/10 p-2'>
-                <Icon aria-hidden='true' className='size-4 text-primary' />
-              </CardAction>
-              <CardTitle className='font-mono text-2xl font-semibold tracking-tight tabular-nums'>
+              <CardTitle className={`font-mono text-2xl font-semibold tracking-tight tabular-nums ${valueTone}`}>
                 {currency ? <CurrencyAmount amount={value} currency={currency} /> : value}
               </CardTitle>
             </CardHeader>
             <CardContent>
               <p className='flex items-center gap-1 text-xs'>
                 {change === null ? (
-                  'No prior period'
+                  <span className='text-muted-foreground'>No prior period</span>
                 ) : (
-                  <>
-                    {change < 0 ? <ArrowDownRight aria-hidden='true' /> : <ArrowUpRight aria-hidden='true' />}
+                  <span
+                    className={`flex items-center gap-1 font-medium ${change < 0 ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}
+                  >
+                    {change < 0 ? (
+                      <ArrowDownRight aria-hidden='true' className='size-3.5' />
+                    ) : (
+                      <ArrowUpRight aria-hidden='true' className='size-3.5' />
+                    )}
                     {formatChange(change)}
-                  </>
+                  </span>
                 )}
-                <span>vs. yesterday</span>
+                <span className='text-muted-foreground'>vs. yesterday</span>
               </p>
             </CardContent>
           </Card>
@@ -360,7 +361,7 @@ const RetailDashboard = () => {
       </section>
 
       <section className='grid gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.9fr)]'>
-        <Card data-tour='overview-sales' className='border-0 bg-card text-card-foreground shadow-sm ring-0'>
+        <Card data-tour='overview-sales' className='border-border/70 bg-card text-card-foreground shadow-none ring-0'>
           <CardHeader>
             <CardDescription>Sales overview</CardDescription>
             <CardTitle className='font-mono text-2xl tabular-nums'>
@@ -378,6 +379,12 @@ const RetailDashboard = () => {
           <CardContent>
             <ChartContainer config={chartConfig} className='h-[240px] w-full aspect-auto'>
               <AreaChart data={dashboard.weeklySales} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
+                <defs>
+                  <linearGradient id='weekly-sales-fill' x1='0' x2='0' y1='0' y2='1'>
+                    <stop offset='0%' stopColor='var(--retail-sales)' stopOpacity={0.3} />
+                    <stop offset='95%' stopColor='var(--retail-sales)' stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
                 <CartesianGrid vertical={false} stroke='var(--border)' />
                 <XAxis dataKey='day' axisLine={false} tickLine={false} tickMargin={10} tick={{ fill: 'var(--muted-foreground)' }} />
                 <YAxis
@@ -397,20 +404,17 @@ const RetailDashboard = () => {
                   type='monotone'
                   stroke='var(--color-total)'
                   strokeWidth={3}
-                  fill='none'
-                  activeDot={{ r: 5 }}
+                  fill='url(#weekly-sales-fill)'
+                  activeDot={{ r: 5, fill: 'var(--retail-sales)', stroke: 'var(--card)', strokeWidth: 2 }}
                 />
               </AreaChart>
             </ChartContainer>
           </CardContent>
         </Card>
 
-        <Card data-tour='overview-stock-watch' className='border-0 bg-card text-card-foreground shadow-sm ring-0'>
+        <Card data-tour='overview-stock-watch' className='border-border/70 bg-card text-card-foreground shadow-none ring-0'>
           <CardHeader>
-            <CardTitle className='flex items-center gap-2'>
-              <Package aria-hidden='true' className='size-4 text-muted-foreground' />
-              Stock to watch
-            </CardTitle>
+            <CardTitle>Stock to watch</CardTitle>
             <CardDescription>Low inventory and products nearing expiry</CardDescription>
             <CardAction>
               <Badge variant='outline' className='border-0'>
@@ -420,18 +424,17 @@ const RetailDashboard = () => {
           </CardHeader>
           <CardContent className='flex flex-col gap-3'>
             {stockWatch.map(product => (
-              <div key={product.id} className='flex items-center gap-3 rounded-lg border p-3'>
+              <div key={product.id} className={`flex items-center gap-3 rounded-lg border p-3 ${product.warning ? 'border-amber-200/70 bg-amber-50/60 dark:border-amber-900/50 dark:bg-amber-950/20' : 'border-border/60 bg-card/70'}`}>
                 <ProductImage name={product.name} src={product.image?.url} alt={product.image?.alt_text} className='size-9 rounded-lg' iconClassName='size-4' />
                 <div className='min-w-0 flex-1'>
                   <p className='truncate text-sm font-medium'>{product.name}</p>
                   <p className='truncate text-xs text-muted-foreground'>{product.detail}</p>
                 </div>
-                <span className='text-xs font-medium'>{product.amount}</span>
+                <span className={`text-xs font-medium whitespace-nowrap ${product.warning ? 'text-amber-800 dark:text-amber-300' : 'text-foreground'}`}>{product.amount}</span>
               </div>
             ))}
             {stockWatch.length === 0 && (
               <div className='flex min-h-36 flex-col items-center justify-center gap-2 text-center'>
-                <Package aria-hidden='true' className='size-4 text-muted-foreground' />
                 <p className='text-sm font-medium'>Stock looks healthy</p>
                 <p className='text-xs text-muted-foreground'>No low-stock or soon-to-expire products.</p>
               </div>
@@ -444,7 +447,7 @@ const RetailDashboard = () => {
         <Card
           id='recent-transactions'
           data-tour='overview-transactions'
-          className='border-0 bg-card text-card-foreground shadow-sm ring-0'
+          className='border-border/70 bg-card text-card-foreground shadow-none ring-0'
         >
           <CardHeader>
             <CardTitle>Recent transactions</CardTitle>
@@ -507,12 +510,9 @@ const RetailDashboard = () => {
           </CardContent>
         </Card>
 
-        <Card className='border-0 bg-card text-card-foreground shadow-sm ring-0'>
+        <Card className='border-border/70 bg-card text-card-foreground shadow-none ring-0'>
           <CardHeader>
-            <CardTitle className='flex items-center gap-2'>
-              <Wheat aria-hidden='true' className='size-4 text-muted-foreground' />
-              Popular this week
-            </CardTitle>
+            <CardTitle>Popular this week</CardTitle>
             <CardDescription>Best sellers by base-currency revenue</CardDescription>
           </CardHeader>
           <CardContent className='flex flex-col gap-5'>
@@ -538,22 +538,18 @@ const RetailDashboard = () => {
                 <Progress
                   aria-label={`${product.name} revenue share`}
                   value={(product.revenue / maxProductRevenue) * 100}
-                  className='pl-11 [&_[data-slot=progress-indicator]]:bg-primary [&_[data-slot=progress-track]]:bg-muted'
+                  className='pl-11 [&_[data-slot=progress-indicator]]:bg-teal-600 [&_[data-slot=progress-track]]:bg-teal-600/10 dark:[&_[data-slot=progress-indicator]]:bg-teal-400 dark:[&_[data-slot=progress-track]]:bg-teal-400/10'
                 />
               </div>
             ))}
             {dashboard.topProducts.length === 0 && (
               <div className='flex min-h-36 flex-col items-center justify-center gap-2 text-center'>
-                <TrendingUp aria-hidden='true' className='size-4 text-muted-foreground' />
                 <p className='text-sm font-medium'>Sales insights will appear here</p>
                 <p className='text-xs text-muted-foreground'>Best sellers are ranked after your first checkout.</p>
               </div>
             )}
             <div className='rounded-lg p-3'>
-              <div className='flex items-center gap-2 text-sm font-medium'>
-                <TrendingUp aria-hidden='true' className='size-4 text-muted-foreground' />
-                Product performance
-              </div>
+              <div className='text-sm font-medium'>Product performance</div>
               <p className='mt-1 text-xs leading-relaxed text-muted-foreground'>
                 Revenue is converted to {dashboard.baseCurrency} before products are ranked.
               </p>

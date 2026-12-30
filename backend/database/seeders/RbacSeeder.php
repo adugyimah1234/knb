@@ -145,9 +145,8 @@ class RbacSeeder extends Seeder
         );
 
         $rider = Role::where('slug', 'rider')->firstOrFail();
-        $rider->permissions()->syncWithoutDetaching(
+        $rider->permissions()->sync(
             Permission::whereIn('slug', [
-                'dashboard.overview.view',
                 'delivery.shipments.view',
                 'delivery.shipments.update',
                 'delivery.proofs.create',
@@ -223,4 +222,4 @@ class RbacSeeder extends Seeder
             $user->roles()->syncWithoutDetaching([$rider->id]);
         }
     }
-};
+}

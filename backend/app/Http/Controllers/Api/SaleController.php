@@ -150,8 +150,20 @@ class SaleController extends Controller
             }
         }
 
+        if (
+            $request->user()->role === 'rider'
+            && array_key_exists('rider_id', $data)
+            && (int) $data['rider_id'] !== $request->user()->id
+        ) {
+            abort(403, 'Riders cannot reassign shipments.');
+        }
+
         $updatedSale = DB::transaction(function () use ($sale, $data, $notificationService, $request) {
             $lockedSale = Sale::query()->lockForUpdate()->findOrFail($sale->id);
+            if ($request->user()->role === 'rider' && $lockedSale->rider_id !== $request->user()->id) {
+                abort(403, 'You can only update shipments assigned to you.');
+            }
+
             if (! in_array($lockedSale->source, ['marketplace', 'channel'], true) || $lockedSale->delivery_status === null) {
                 throw ValidationException::withMessages([
                     'delivery_status' => ['Only delivery orders can be updated.'],

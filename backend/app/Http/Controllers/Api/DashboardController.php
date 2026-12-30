@@ -9,11 +9,14 @@ use App\Models\SaleItem;
 use App\Services\CurrencyService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
-    public function __invoke(): JsonResponse
+    public function __invoke(Request $request): JsonResponse
     {
+        abort_unless($request->user()?->role !== 'rider', 403, 'Delivery riders use the deliveries workspace.');
+
         $baseCurrencyCode = app(CurrencyService::class)->baseCurrency()->code;
         $today = today();
         $startOfWeek = $today->copy()->startOfWeek();

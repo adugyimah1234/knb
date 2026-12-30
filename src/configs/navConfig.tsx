@@ -48,6 +48,7 @@ export const navItems: NavItem[] = [
     items: [
       { icon: 'LayoutDashboard', label: 'Overview', href: '/dashboard/orders' },
       { icon: 'ShoppingCart', label: 'POS', href: '/pos' },
+      { icon: 'PackageCheck', label: 'Deliveries', href: '/deliveries' },
       { icon: 'Truck', label: 'Sales', href: '/sales' },
       { icon: 'ChartNoAxesCombined', label: 'Reports', href: '/reports' },
       { icon: 'Package', label: 'Products', href: '/catalog' },

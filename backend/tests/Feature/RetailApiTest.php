@@ -2,18 +2,23 @@
 
 namespace Tests\Feature;
 
-use App\Jobs\SendCustomerNotification;
 use App\Jobs\DeliverChannelWebhook;
+use App\Jobs\SendCustomerNotification;
 use App\Mail\CustomerNotificationMail;
-use App\Models\Customer;
+use App\Models\AccountingPostingEvent;
 use App\Models\ApiClient;
+use App\Models\ApplicationModule;
 use App\Models\ChannelWebhookDelivery;
+use App\Models\Customer;
+use App\Models\EmployeeProfile;
 use App\Models\InventoryMovement;
+use App\Models\LeaveRequest;
 use App\Models\LocationStock;
 use App\Models\NotificationTemplate;
+use App\Models\OfflineStockConflict;
 use App\Models\OutboundNotification;
-use App\Models\Permission;
 use App\Models\PaymentTransaction;
+use App\Models\Permission;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ProviderIntegration;
@@ -21,21 +26,27 @@ use App\Models\PurchaseOrder;
 use App\Models\Role;
 use App\Models\Sale;
 use App\Models\SalesChannel;
+use App\Models\ShiftAssignment;
 use App\Models\StockReservation;
-use App\Models\Supplier;
 use App\Models\StoreLocation;
+use App\Models\Supplier;
 use App\Models\TaxRate;
 use App\Models\User;
-use App\Services\HubtelSmsService;
 use App\Services\ChannelWebhookUrlPolicy;
+use App\Services\CurrencyService;
+use App\Services\CustomerNotificationService;
+use App\Services\HubtelSmsService;
+use App\Services\InventoryStockService;
 use App\Services\SmtpEmailService;
 use Database\Seeders\GhanaStandardTaxRatesSeeder;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
 use Tests\TestCase;
 
@@ -393,7 +404,7 @@ class RetailApiTest extends TestCase
         $this->getJson('/api/integration/v1/webhooks/subscriptions', $headers)
             ->assertOk()
             ->assertJsonMissingPath('data.0.secret');
-        app(\App\Services\InventoryStockService::class)->reserve($product, $location->id, 1000);
+        app(InventoryStockService::class)->reserve($product, $location->id, 1000);
         $availabilityDelivery = ChannelWebhookDelivery::query()
             ->where('channel_webhook_subscription_id', $subscriptionId)
             ->where('event', 'availability.changed')
@@ -537,7 +548,7 @@ class RetailApiTest extends TestCase
         $this->travel(60)->minutes();
         $this->postJson('/api/attendance/clock-out', [])
             ->assertOk();
-        $this->assertSame('completed', \App\Models\ShiftAssignment::findOrFail($todayAssignment['id'])->status);
+        $this->assertSame('completed', ShiftAssignment::findOrFail($todayAssignment['id'])->status);
 
         $this->actingAs($cashier, 'sanctum')
             ->getJson('/api/shift-assignments')
@@ -593,7 +604,7 @@ class RetailApiTest extends TestCase
                 'ends_at' => $endsAt,
             ])->assertCreated()
             ->assertJsonPath('data.status', 'pending');
-        $managerRequest = \App\Models\LeaveRequest::where('user_id', $manager->id)->firstOrFail();
+        $managerRequest = LeaveRequest::where('user_id', $manager->id)->firstOrFail();
         $this->postJson('/api/leave-requests/'.$managerRequest->id.'/review', ['decision' => 'approved'])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('leave_request');
@@ -720,6 +731,64 @@ class RetailApiTest extends TestCase
             ->assertJsonMissingPath('data.0.email');
     }
 
+    public function test_riders_can_only_view_and_update_shipments_assigned_to_them(): void
+    {
+        $riderRole = Role::where('slug', 'rider')->firstOrFail();
+        $rider = User::factory()->create(['role' => 'rider']);
+        $rider->roles()->sync([$riderRole->id]);
+        $otherRider = User::factory()->create(['role' => 'rider']);
+        $otherRider->roles()->sync([$riderRole->id]);
+
+        $assignedShipment = Sale::create([
+            'sale_number' => 'SL-RIDER-OWN',
+            'subtotal' => '10.00',
+            'tax_total' => '0.00',
+            'total' => '10.00',
+            'currency' => 'GHS',
+            'payment_method' => 'online',
+            'amount_paid' => '10.00',
+            'balance_due' => '0.00',
+            'status' => 'paid',
+            'source' => 'marketplace',
+            'delivery_status' => 'packed',
+            'rider_id' => $rider->id,
+        ]);
+        $otherShipment = Sale::create([
+            'sale_number' => 'SL-RIDER-OTHER',
+            'subtotal' => '20.00',
+            'tax_total' => '0.00',
+            'total' => '20.00',
+            'currency' => 'GHS',
+            'payment_method' => 'online',
+            'amount_paid' => '20.00',
+            'balance_due' => '0.00',
+            'status' => 'paid',
+            'source' => 'marketplace',
+            'delivery_status' => 'packed',
+            'rider_id' => $otherRider->id,
+        ]);
+
+        $this->actingAs($rider, 'sanctum')
+            ->getJson('/api/delivery/shipments')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.data')
+            ->assertJsonPath('data.data.0.id', $assignedShipment->id);
+
+        $this->getJson('/api/dashboard')->assertForbidden();
+
+        $this->patchJson("/api/sales/{$assignedShipment->id}/delivery", [
+            'delivery_status' => 'out_for_delivery',
+            'carrier_name' => 'Local Courier',
+            'carrier_tracking_number' => 'RIDER-1001',
+        ])->assertOk()->assertJsonPath('data.delivery_status', 'out_for_delivery');
+
+        $this->patchJson("/api/sales/{$otherShipment->id}/delivery", [
+            'delivery_status' => 'out_for_delivery',
+            'carrier_name' => 'Local Courier',
+            'carrier_tracking_number' => 'RIDER-1002',
+        ])->assertForbidden();
+    }
+
     public function test_admin_can_configure_compound_tax_rates_and_order(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'admin']), 'sanctum');
@@ -809,7 +878,7 @@ class RetailApiTest extends TestCase
         $cashier = User::factory()->create(['role' => 'manager']);
         $this->actingAs($cashier, 'sanctum');
         $product = $this->product(stock: 5, price: '10.00');
-        $clientOrderId = (string) \Illuminate\Support\Str::uuid();
+        $clientOrderId = (string) Str::uuid();
         $payload = [
             'client_order_id' => $clientOrderId,
             'customer_name' => 'Offline customer',
@@ -885,7 +954,7 @@ class RetailApiTest extends TestCase
         ])->assertCreated();
 
         $payload = [
-            'client_order_id' => (string) \Illuminate\Support\Str::uuid(),
+            'client_order_id' => (string) Str::uuid(),
             'catalog_snapshot_id' => $snapshotId,
             'client_completed_at' => now()->subMinutes(5)->toIso8601String(),
             'payments' => [['method' => 'cash', 'amount' => '11.00']],
@@ -903,7 +972,7 @@ class RetailApiTest extends TestCase
             ->json('data');
 
         $this->assertSame('-1.000', $product->refresh()->stock);
-        $conflict = \App\Models\OfflineStockConflict::where('sale_id', $sale['id'])->firstOrFail();
+        $conflict = OfflineStockConflict::where('sale_id', $sale['id'])->firstOrFail();
         $this->assertSame('1.000', $conflict->shortfall);
         $this->assertSame('open', $conflict->status);
 
@@ -913,7 +982,7 @@ class RetailApiTest extends TestCase
             ->assertJsonPath('meta.idempotent_replay', true)
             ->assertJsonPath('meta.inventory_conflicts', 1);
         $this->assertSame(1, Sale::where('client_order_id', $payload['client_order_id'])->count());
-        $this->assertSame(1, \App\Models\OfflineStockConflict::where('sale_id', $sale['id'])->count());
+        $this->assertSame(1, OfflineStockConflict::where('sale_id', $sale['id'])->count());
 
         $this->getJson('/api/inventory/offline-conflicts?status=open')
             ->assertOk()
@@ -946,7 +1015,7 @@ class RetailApiTest extends TestCase
             'is_active' => true,
         ]);
         $product->taxRates()->attach($tax);
-        $stockService = app(\App\Services\InventoryStockService::class);
+        $stockService = app(InventoryStockService::class);
         $stockService->add($product, $location->id, 1000, $variant->id);
 
         $snapshot = $this->getJson('/api/pos/bootstrap?store_location_id='.$location->id)
@@ -956,7 +1025,7 @@ class RetailApiTest extends TestCase
             ->json('data.catalog_snapshot_id');
 
         $sale = $this->postJson('/api/sync/offline-sales', [
-            'client_order_id' => (string) \Illuminate\Support\Str::uuid(),
+            'client_order_id' => (string) Str::uuid(),
             'catalog_snapshot_id' => $snapshot,
             'store_location_id' => $location->id,
             'payments' => [['method' => 'cash', 'amount' => '5.50']],
@@ -1040,7 +1109,7 @@ class RetailApiTest extends TestCase
         $this->postJson('/api/refunds/'.$firstReturn['refunds'][0]['id'].'/complete')
             ->assertUnprocessable()
             ->assertJsonValidationErrors('refund');
-        $this->assertSame('partially_refunded', \App\Models\Sale::findOrFail($sale['id'])->status);
+        $this->assertSame('partially_refunded', Sale::findOrFail($sale['id'])->status);
         $this->getJson('/api/reports/sales')
             ->assertOk()
             ->assertJsonPath('data.sales_total', 11)
@@ -1063,7 +1132,7 @@ class RetailApiTest extends TestCase
 
         $this->postJson('/api/refunds/'.$secondReturn['refunds'][0]['id'].'/complete')
             ->assertOk()->assertJsonPath('data.status', 'completed');
-        $this->assertSame('refunded', \App\Models\Sale::findOrFail($sale['id'])->status);
+        $this->assertSame('refunded', Sale::findOrFail($sale['id'])->status);
         $this->getJson('/api/reports/sales')
             ->assertOk()
             ->assertJsonPath('data.sales_total', 0)
@@ -1733,7 +1802,7 @@ class RetailApiTest extends TestCase
     public function test_disabling_a_module_blocks_its_permissions_even_for_administrators(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
-        $module = \App\Models\ApplicationModule::where('key', 'dashboard')->firstOrFail();
+        $module = ApplicationModule::where('key', 'dashboard')->firstOrFail();
 
         $this->actingAs($admin, 'sanctum')
             ->patchJson("/api/admin/modules/{$module->id}", ['is_enabled' => false])
@@ -1742,7 +1811,7 @@ class RetailApiTest extends TestCase
 
         $this->getJson('/api/dashboard')->assertForbidden();
 
-        $administration = \App\Models\ApplicationModule::where('key', 'administration')->firstOrFail();
+        $administration = ApplicationModule::where('key', 'administration')->firstOrFail();
         $this->patchJson("/api/admin/modules/{$administration->id}", ['is_enabled' => false])
             ->assertUnprocessable();
     }
@@ -2121,7 +2190,7 @@ class RetailApiTest extends TestCase
             'is_default' => true,
         ]);
         $notification = OutboundNotification::create([
-            'uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'uuid' => (string) Str::uuid(),
             'notifiable_type' => Sale::class,
             'notifiable_id' => 1,
             'channel' => 'sms',
@@ -2305,7 +2374,7 @@ class RetailApiTest extends TestCase
             'source' => 'marketplace',
         ]);
 
-        app(\App\Services\CustomerNotificationService::class)
+        app(CustomerNotificationService::class)
             ->queueSaleEvent($sale, 'marketplace_order_created');
 
         $notification = OutboundNotification::query()
@@ -2335,7 +2404,7 @@ class RetailApiTest extends TestCase
             'status' => 'pending',
             'source' => 'marketplace',
         ]);
-        app(\App\Services\CustomerNotificationService::class)
+        app(CustomerNotificationService::class)
             ->queueSaleEvent($sale, 'marketplace_order_created');
         $notification = OutboundNotification::query()
             ->where('notifiable_id', $sale->id)
@@ -2528,7 +2597,7 @@ class RetailApiTest extends TestCase
             'is_enabled' => true,
         ]);
         $notification = OutboundNotification::create([
-            'uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'uuid' => (string) Str::uuid(),
             'notifiable_type' => Sale::class,
             'notifiable_id' => 1,
             'channel' => 'sms',
@@ -2544,7 +2613,7 @@ class RetailApiTest extends TestCase
             try {
                 $job->handle(app(HubtelSmsService::class), app(SmtpEmailService::class));
                 $this->fail('A failed Hubtel response should be retried.');
-            } catch (\Illuminate\Http\Client\RequestException) {
+            } catch (RequestException) {
                 $this->assertSame('queued', $notification->refresh()->status);
             }
         }
@@ -3431,7 +3500,7 @@ class RetailApiTest extends TestCase
         ])->assertCreated()
             ->assertJsonPath('data.rate_to_base', '15.25000000');
 
-        $this->assertSame(15.25, app(\App\Services\CurrencyService::class)->rateToBase('USD'));
+        $this->assertSame(15.25, app(CurrencyService::class)->rateToBase('USD'));
         $this->postJson("/api/currencies/{$currency['id']}/rates", [
             'rate_to_base' => '15.30000000',
             'effective_at' => $effectiveAt,
@@ -3530,7 +3599,7 @@ class RetailApiTest extends TestCase
         ]);
         $this->getJson('/api/cashier-shifts')->assertOk()
             ->assertJsonPath('data.data.0.cash_summary.cash_sales', '15.00');
-        $event = \App\Models\AccountingPostingEvent::query()
+        $event = AccountingPostingEvent::query()
             ->where('source_type', Sale::class)
             ->where('source_id', $sale['id'])
             ->firstOrFail();
@@ -3661,7 +3730,7 @@ class RetailApiTest extends TestCase
             'source_type' => Sale::class,
             'source_id' => $sale['id'],
         ]);
-        $postingEvent = \App\Models\AccountingPostingEvent::query()
+        $postingEvent = AccountingPostingEvent::query()
             ->where('source_type', Sale::class)
             ->where('source_id', $sale['id'])
             ->firstOrFail();
@@ -3789,7 +3858,7 @@ class RetailApiTest extends TestCase
     {
         $creator = User::factory()->create(['role' => 'accountant']);
         $employee = User::factory()->create(['name' => 'Payroll Employee']);
-        \App\Models\EmployeeProfile::create([
+        EmployeeProfile::create([
             'user_id' => $employee->id,
             'employee_number' => 'PAY-'.fake()->unique()->numerify('####'),
             'base_salary' => '1000.00',
@@ -4044,7 +4113,7 @@ class RetailApiTest extends TestCase
             'payment_method' => 'cash',
             'items' => [['product_id' => $product->id, 'quantity' => '1.000']],
         ])->assertCreated()->json('data');
-        $pendingEvent = \App\Models\AccountingPostingEvent::where('source_type', Sale::class)
+        $pendingEvent = AccountingPostingEvent::where('source_type', Sale::class)
             ->where('source_id', $pendingSale['id'])
             ->firstOrFail();
         $this->assertSame('pending', $pendingEvent->status);
@@ -4091,14 +4160,14 @@ class RetailApiTest extends TestCase
             'payment_method' => 'cash',
             'items' => [['product_id' => $product->id, 'quantity' => '2.000']],
         ])->assertCreated()->json('data');
-        $event = \App\Models\AccountingPostingEvent::where('source_type', Sale::class)
+        $event = AccountingPostingEvent::where('source_type', Sale::class)
             ->where('source_id', $sale['id'])
             ->firstOrFail();
         $this->assertSame('posted', $event->status);
         $this->assertDatabaseHas('journal_entries', [
             'id' => $event->journal_entry_id,
             'status' => 'posted',
-            'source_type' => \App\Models\AccountingPostingEvent::class,
+            'source_type' => AccountingPostingEvent::class,
         ]);
         $this->assertEquals(25.0, (float) $event->journalEntry->lines()->sum('debit'));
         $this->assertEquals(25.0, (float) $event->journalEntry->lines()->sum('credit'));

@@ -1,4 +1,5 @@
 import stylistic from '@stylistic/eslint-plugin'
+import importPlugin from 'eslint-plugin-import'
 import nextVitals from 'eslint-config-next/core-web-vitals'
 import nextTs from 'eslint-config-next/typescript'
 import prettier from 'eslint-config-prettier/flat'
@@ -16,13 +17,15 @@ const eslintConfig = defineConfig([
     'dist/',
     'out/**',
     'build/**',
+    'backend/**',
     'next-env.d.ts',
     'eslint.config.mjs',
     '**/*.css'
   ]),
   {
     plugins: {
-      '@stylistic': stylistic
+      '@stylistic': stylistic,
+      import: importPlugin
     },
     rules: {
       'react/display-name': 'off',
