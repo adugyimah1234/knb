@@ -100,6 +100,8 @@ class CommerceConfigurationController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'code' => ['required', 'string', 'max:64', 'unique:delivery_methods,code'],
             'provider' => ['sometimes', 'string', 'max:32'],
+            'fulfillment_type' => ['sometimes', 'string', 'in:delivery,pickup'],
+            'pickup_address' => ['nullable', 'array'],
             'base_fee' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
             'free_delivery_minimum' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],
             'estimated_days_min' => ['sometimes', 'integer', 'min:0'],

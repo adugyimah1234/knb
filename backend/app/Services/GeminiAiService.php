@@ -254,6 +254,7 @@ class GeminiAiService
         try {
             $response = Http::acceptJson()
                 ->withHeaders(['x-goog-api-key' => $apiKey])
+                ->withOptions(['verify' => app()->environment('production') ? base_path('certs/cacert.pem') : false])
                 ->timeout(60)
                 ->post(self::API_BASE.rawurlencode($model).':generateContent', $payload);
         } catch (ConnectionException $exception) {
@@ -266,6 +267,9 @@ class GeminiAiService
                 'integration_id' => $integration->id,
                 'status' => $response->status(),
             ]);
+            if ($response->status() === 429) {
+                throw new GeminiAiException('Gemini quota was exceeded or image generation is not enabled for this API tier. Check billing and rate limits in Google AI Studio, then try again.');
+            }
             throw new GeminiAiException('Gemini could not complete the request. Check the API key, model, quota, and billing, then try again.');
         }
 
@@ -280,6 +284,7 @@ class GeminiAiService
                     'x-goog-api-key' => $integration->credentials['api_key'],
                     'Api-Revision' => '2026-05-20',
                 ])
+                ->withOptions(['verify' => app()->environment('production') ? base_path('certs/cacert.pem') : false])
                 ->timeout(60)
                 ->post(self::INTERACTIONS_API_URL, $payload);
         } catch (ConnectionException $exception) {
@@ -292,6 +297,9 @@ class GeminiAiService
                 'integration_id' => $integration->id,
                 'status' => $response->status(),
             ]);
+            if ($response->status() === 429) {
+                throw new GeminiAiException('The image-generation model is unavailable on the current Gemini API tier. Enable billing or upgrade the API quota in Google AI Studio, then try again.');
+            }
             throw new GeminiAiException('Gemini could not complete the request. Check the API key, model, quota, and billing, then try again.');
         }
 

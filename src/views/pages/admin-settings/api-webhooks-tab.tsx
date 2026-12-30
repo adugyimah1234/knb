@@ -318,7 +318,7 @@ const ApiWebhooksTab = () => {
         </Alert>
       )}
 
-      <Card>
+      <Card data-tour='settings-api'>
         <CardHeader>
           <CardTitle>Sales channels</CardTitle>
           <CardDescription>Create a channel for a storefront or external system. API keys are scoped to one channel and never shown again after creation.</CardDescription>

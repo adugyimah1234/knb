@@ -9,6 +9,7 @@ import { flexRender, getCoreRowModel, getSortedRowModel, useReactTable } from '@
 import { ArrowLeftFromLineIcon, ArrowRightFromLineIcon, EllipsisIcon, PinOffIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import CurrencyAmount from '@/components/shared/currency-amount'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
@@ -55,12 +56,7 @@ export const columns: ColumnDef<Product>[] = [
     cell: ({ row }) => {
       const price = parseFloat(row.getValue('price'))
 
-      const formatted = new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: 'USD'
-      }).format(price)
-
-      return <div>{formatted}</div>
+      return <CurrencyAmount amount={price} currency='USD' locale='en-US' />
     }
   },
   {

@@ -31,6 +31,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import ProductImage from '@/components/product-image'
+import CurrencyAmount from '@/components/shared/currency-amount'
 import { useBranding } from '@/components/shared/BrandingProvider'
 import {
   Card,
@@ -144,7 +145,7 @@ const itemName = (item: CatalogItem) => {
   return attributes ? `${item.product.name} · ${attributes}` : `${item.product.name} · ${item.variant.sku}`
 }
 
-const formatMoney = (amount: number, currency: string) => {
+const formatMoneyText = (amount: number, currency: string) => {
   try {
     return new Intl.NumberFormat('en-GH', {
       style: 'currency',
@@ -156,6 +157,10 @@ const formatMoney = (amount: number, currency: string) => {
     return `${currency} ${amount.toFixed(2)}`
   }
 }
+
+const formatMoney = (amount: number, currency: string) => (
+  <CurrencyAmount amount={amount} currency={currency} />
+)
 
 const calculateLine = (line: CartLine, currency: string): PricedLine => {
   const unitPrice = itemPrice(line.item, currency)
@@ -669,7 +674,7 @@ const PosPage = () => {
     }
 
     if ((validPayments.length === 0 && balanceDueBaseCents > 0) || paymentTotalBaseCents !== balanceDueBaseCents) {
-      setCheckoutError(`Payment amounts must cover the remaining ${formatMoney(balanceDueBaseCents / 100, baseCurrencyCode)} after loyalty redemption.`)
+      setCheckoutError(`Payment amounts must cover the remaining ${formatMoneyText(balanceDueBaseCents / 100, baseCurrencyCode)} after loyalty redemption.`)
 
       return
     }
@@ -952,7 +957,7 @@ const PosPage = () => {
       setCart([])
       setActiveHold(null)
       setClosingNote('')
-      setNotice(`Shift closed. Cash difference: ${formatMoney(Number(closed.cash_summary.difference ?? 0), baseCurrency?.code ?? currencyCode)}.`)
+      setNotice(`Shift closed. Cash difference: ${formatMoneyText(Number(closed.cash_summary.difference ?? 0), baseCurrency?.code ?? currencyCode)}.`)
       await refreshLists()
     } catch (error) {
       setShiftError(getErrorMessage(error))

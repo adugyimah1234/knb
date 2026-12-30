@@ -31,6 +31,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import ProductImage from '@/components/product-image'
+import CurrencyAmount from '@/components/shared/currency-amount'
 import {
   Card,
   CardAction,
@@ -67,24 +68,9 @@ import {
 const chartConfig = {
   total: {
     label: 'Sales',
-    color: '#1d2b3a',
+    color: 'var(--primary)',
   },
 } satisfies ChartConfig
-
-const metricCardBackgrounds = ['#8f2638', '#17665f', '#805b13', '#254c70'] as const
-
-const formatMoney = (amount: number, currency: string) => {
-  try {
-    return new Intl.NumberFormat('en-GH', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(amount)
-  } catch {
-    return `${currency} ${amount.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-  }
-}
 
 const formatChange = (change: number | null) => {
   if (change === null) return 'No prior period'
@@ -260,7 +246,8 @@ const RetailDashboard = () => {
   const metrics = [
     {
       label: 'Sales today',
-      value: formatMoney(dashboard.salesToday, dashboard.baseCurrency),
+      value: dashboard.salesToday,
+      currency: dashboard.baseCurrency,
       change: dashboard.salesChange,
       icon: CircleDollarSign,
     },
@@ -272,7 +259,8 @@ const RetailDashboard = () => {
     },
     {
       label: 'Average basket',
-      value: formatMoney(dashboard.averageBasket, dashboard.baseCurrency),
+      value: dashboard.averageBasket,
+      currency: dashboard.baseCurrency,
       change: dashboard.averageBasketChange,
       icon: TrendingUp,
     },
@@ -340,18 +328,19 @@ const RetailDashboard = () => {
       )}
 
       <section aria-label='Today at a glance' className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4' data-tour='overview-metrics'>
-        {metrics.map(({ label, value, change, icon: Icon }, index) => (
+        {metrics.map(({ label, value, currency, change, icon: Icon }) => (
           <Card
             key={label}
-            className='border-0 text-white shadow-sm ring-0 [--card-foreground:#ffffff] [--muted-foreground:#ffffff]'
-            style={{ backgroundColor: metricCardBackgrounds[index] }}
+            className='border border-border/60 bg-card text-card-foreground shadow-sm ring-0'
           >
             <CardHeader className='pb-2'>
               <CardDescription>{label}</CardDescription>
-              <CardAction>
-                <Icon aria-hidden='true' className='size-5 text-white' />
+              <CardAction className='rounded-md bg-primary/10 p-2'>
+                <Icon aria-hidden='true' className='size-4 text-primary' />
               </CardAction>
-              <CardTitle className='font-mono text-2xl font-semibold tracking-tight tabular-nums'>{value}</CardTitle>
+              <CardTitle className='font-mono text-2xl font-semibold tracking-tight tabular-nums'>
+                {currency ? <CurrencyAmount amount={value} currency={currency} /> : value}
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <p className='flex items-center gap-1 text-xs'>
@@ -371,35 +360,37 @@ const RetailDashboard = () => {
       </section>
 
       <section className='grid gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.9fr)]'>
-        <Card data-tour='overview-sales' className='border-0 bg-white text-[#1d2b3a] shadow-sm ring-0 [--card-foreground:#1d2b3a] [--muted-foreground:#1d2b3a]'>
+        <Card data-tour='overview-sales' className='border-0 bg-card text-card-foreground shadow-sm ring-0'>
           <CardHeader>
             <CardDescription>Sales overview</CardDescription>
             <CardTitle className='font-mono text-2xl tabular-nums'>
-              {formatMoney(dashboard.weeklySalesTotal, dashboard.baseCurrency)}
+              <CurrencyAmount amount={dashboard.weeklySalesTotal} currency={dashboard.baseCurrency} />
             </CardTitle>
             <CardAction>
-              <Badge variant='outline' className='border-0 text-[#1d2b3a]'>
+              <Badge variant='outline' className='border-0'>
                 {salesChange === null ? 'No prior week' : formatChange(salesChange)}
               </Badge>
             </CardAction>
             <CardDescription>
-              This week · Previous week {formatMoney(dashboard.previousWeekSalesTotal, dashboard.baseCurrency)}
+              This week · Previous week <CurrencyAmount amount={dashboard.previousWeekSalesTotal} currency={dashboard.baseCurrency} />
             </CardDescription>
           </CardHeader>
           <CardContent>
             <ChartContainer config={chartConfig} className='h-[240px] w-full aspect-auto'>
               <AreaChart data={dashboard.weeklySales} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
-                <CartesianGrid vertical={false} stroke='#dce5ef' />
-                <XAxis dataKey='day' axisLine={false} tickLine={false} tickMargin={10} tick={{ fill: '#1d2b3a' }} />
+                <CartesianGrid vertical={false} stroke='var(--border)' />
+                <XAxis dataKey='day' axisLine={false} tickLine={false} tickMargin={10} tick={{ fill: 'var(--muted-foreground)' }} />
                 <YAxis
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: '#1d2b3a' }}
+                  tick={{ fill: 'var(--muted-foreground)' }}
                   tickFormatter={value => new Intl.NumberFormat('en-GH', { notation: 'compact' }).format(Number(value))}
                 />
                 <ChartTooltip
                   cursor={false}
-                  content={<ChartTooltipContent formatter={value => formatMoney(Number(value), dashboard.baseCurrency)} />}
+                  content={
+                    <ChartTooltipContent formatter={value => <CurrencyAmount amount={Number(value)} currency={dashboard.baseCurrency} />} />
+                  }
                 />
                 <Area
                   dataKey='total'
@@ -414,15 +405,15 @@ const RetailDashboard = () => {
           </CardContent>
         </Card>
 
-        <Card data-tour='overview-stock-watch' className='border-0 bg-white text-[#1d2b3a] shadow-sm ring-0 [--card-foreground:#1d2b3a] [--muted-foreground:#1d2b3a]'>
+        <Card data-tour='overview-stock-watch' className='border-0 bg-card text-card-foreground shadow-sm ring-0'>
           <CardHeader>
             <CardTitle className='flex items-center gap-2'>
-              <Package className='text-[#1d2b3a]' />
+              <Package aria-hidden='true' className='size-4 text-muted-foreground' />
               Stock to watch
             </CardTitle>
             <CardDescription>Low inventory and products nearing expiry</CardDescription>
             <CardAction>
-              <Badge variant='outline' className='border-0 text-[#1d2b3a]'>
+              <Badge variant='outline' className='border-0'>
                 {stockWatch.length} {stockWatch.length === 1 ? 'item' : 'items'}
               </Badge>
             </CardAction>
@@ -430,7 +421,7 @@ const RetailDashboard = () => {
           <CardContent className='flex flex-col gap-3'>
             {stockWatch.map(product => (
               <div key={product.id} className='flex items-center gap-3 rounded-lg border p-3'>
-                <ProductImage name={product.name} src={product.image?.url} alt={product.image?.alt_text} className='size-9 rounded-lg' iconClassName='size-5' />
+                <ProductImage name={product.name} src={product.image?.url} alt={product.image?.alt_text} className='size-9 rounded-lg' iconClassName='size-4' />
                 <div className='min-w-0 flex-1'>
                   <p className='truncate text-sm font-medium'>{product.name}</p>
                   <p className='truncate text-xs text-muted-foreground'>{product.detail}</p>
@@ -440,7 +431,7 @@ const RetailDashboard = () => {
             ))}
             {stockWatch.length === 0 && (
               <div className='flex min-h-36 flex-col items-center justify-center gap-2 text-center'>
-                <Package className='text-[#1d2b3a]' />
+                <Package aria-hidden='true' className='size-4 text-muted-foreground' />
                 <p className='text-sm font-medium'>Stock looks healthy</p>
                 <p className='text-xs text-muted-foreground'>No low-stock or soon-to-expire products.</p>
               </div>
@@ -453,7 +444,7 @@ const RetailDashboard = () => {
         <Card
           id='recent-transactions'
           data-tour='overview-transactions'
-          className='border-0 bg-white text-[#1d2b3a] shadow-sm ring-0 [--card-foreground:#1d2b3a] [--muted-foreground:#1d2b3a]'
+          className='border-0 bg-card text-card-foreground shadow-sm ring-0'
         >
           <CardHeader>
             <CardTitle>Recent transactions</CardTitle>
@@ -472,30 +463,32 @@ const RetailDashboard = () => {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className='pl-6'>Sale</TableHead>
+                  <TableHead className='py-3 pl-6'>Sale</TableHead>
                   <TableHead>Customer</TableHead>
                   <TableHead>Cashier</TableHead>
                   <TableHead>Payment</TableHead>
-                  <TableHead className='pr-6 text-right'>Amount</TableHead>
+                  <TableHead className='py-3 pr-6 text-right'>Amount</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {dashboard.recentSales.map(sale => (
                   <TableRow key={sale.id}>
-                    <TableCell className='pl-6'>
+                    <TableCell className='py-4 pl-6'>
                       <p className='font-medium'>{sale.saleNumber}</p>
-                      <p className='mt-1 flex items-center gap-1 text-xs text-muted-foreground'>
-                        <Clock3 aria-hidden='true' />
+                      <p className='mt-1 flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground'>
+                        <Clock3 aria-hidden='true' className='size-3 shrink-0' />
                         {new Intl.DateTimeFormat('en-GH', { hour: 'numeric', minute: '2-digit' }).format(new Date(sale.createdAt))}
                       </p>
                     </TableCell>
-                    <TableCell>{sale.customer}</TableCell>
-                    <TableCell>{sale.cashier}</TableCell>
-                    <TableCell>
+                    <TableCell className='py-4'>{sale.customer}</TableCell>
+                    <TableCell className='py-4'>{sale.cashier}</TableCell>
+                    <TableCell className='py-4'>
                       <span className='text-sm'>{sale.paymentMethod.replace(/_/g, ' ')}</span>
                     </TableCell>
-                    <TableCell className='pr-6 text-right'>
-                      <p className='font-mono font-medium tabular-nums'>{formatMoney(sale.amount, sale.currency)}</p>
+                    <TableCell className='py-4 pr-6 text-right'>
+                      <p className='font-mono font-medium tabular-nums'>
+                        <CurrencyAmount amount={sale.amount} currency={sale.currency} />
+                      </p>
                       <span className='mt-1 block text-xs capitalize'>
                         {sale.status}
                       </span>
@@ -514,10 +507,10 @@ const RetailDashboard = () => {
           </CardContent>
         </Card>
 
-        <Card className='border-0 bg-white text-[#1d2b3a] shadow-sm ring-0 [--card-foreground:#1d2b3a] [--muted-foreground:#1d2b3a]'>
+        <Card className='border-0 bg-card text-card-foreground shadow-sm ring-0'>
           <CardHeader>
             <CardTitle className='flex items-center gap-2'>
-              <Wheat className='text-[#1d2b3a]' />
+              <Wheat aria-hidden='true' className='size-4 text-muted-foreground' />
               Popular this week
             </CardTitle>
             <CardDescription>Best sellers by base-currency revenue</CardDescription>
@@ -526,15 +519,15 @@ const RetailDashboard = () => {
             {dashboard.topProducts.map((product, index) => (
               <div key={product.id} className='flex flex-col gap-2'>
                 <div className='flex items-center gap-3'>
-                  <ProductImage name={product.name} src={product.image?.url} alt={product.image?.alt_text} className='size-10 rounded' iconClassName='size-5' />
-                  <span className='grid size-8 shrink-0 place-items-center rounded-md text-xs font-semibold text-[#1d2b3a]'>
+                  <ProductImage name={product.name} src={product.image?.url} alt={product.image?.alt_text} className='size-10 rounded' iconClassName='size-4' />
+                  <span className='grid size-7 shrink-0 place-items-center rounded-md bg-muted text-xs font-semibold text-muted-foreground'>
                     {String(index + 1).padStart(2, '0')}
                   </span>
                   <div className='min-w-0 flex-1'>
                     <div className='flex items-baseline justify-between gap-2'>
                       <p className='truncate text-sm font-medium'>{product.name}</p>
                       <span className='whitespace-nowrap font-mono text-xs tabular-nums'>
-                        {formatMoney(product.revenue, dashboard.baseCurrency)}
+                        <CurrencyAmount amount={product.revenue} currency={dashboard.baseCurrency} />
                       </span>
                     </div>
                     <p className='mt-0.5 text-xs text-muted-foreground'>
@@ -545,20 +538,20 @@ const RetailDashboard = () => {
                 <Progress
                   aria-label={`${product.name} revenue share`}
                   value={(product.revenue / maxProductRevenue) * 100}
-                  className='pl-11 [&_[data-slot=progress-indicator]]:bg-[#1d2b3a] [&_[data-slot=progress-track]]:bg-white'
+                  className='pl-11 [&_[data-slot=progress-indicator]]:bg-primary [&_[data-slot=progress-track]]:bg-muted'
                 />
               </div>
             ))}
             {dashboard.topProducts.length === 0 && (
               <div className='flex min-h-36 flex-col items-center justify-center gap-2 text-center'>
-                <TrendingUp className='text-[#1d2b3a]' />
+                <TrendingUp aria-hidden='true' className='size-4 text-muted-foreground' />
                 <p className='text-sm font-medium'>Sales insights will appear here</p>
                 <p className='text-xs text-muted-foreground'>Best sellers are ranked after your first checkout.</p>
               </div>
             )}
             <div className='rounded-lg p-3'>
               <div className='flex items-center gap-2 text-sm font-medium'>
-                <TrendingUp className='text-[#1d2b3a]' />
+                <TrendingUp aria-hidden='true' className='size-4 text-muted-foreground' />
                 Product performance
               </div>
               <p className='mt-1 text-xs leading-relaxed text-muted-foreground'>

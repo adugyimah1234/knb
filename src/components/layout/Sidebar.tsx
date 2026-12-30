@@ -444,6 +444,7 @@ const SidebarLayout = () => {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const { state, isMobile } = useSidebar()
+  const [isHydrated, setIsHydrated] = useState(false)
 
   // Remove this state when the nav-apps API is removed. Until then, this state is used to hold the external nav-apps fetched from the API JSON.
   const [externalApps, setExternalApps] = useState<MenuItem[]>([])
@@ -453,6 +454,12 @@ const SidebarLayout = () => {
   // icon-mode flyout — collapsing and re-expanding the sidebar keeps the tree as it was.
   // Anything absent from this map falls back to "open if it holds the active route".
   const [openItems, setOpenItems] = useState<Record<string, boolean>>({})
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setIsHydrated(true))
+
+    return () => window.cancelAnimationFrame(frame)
+  }, [])
 
   useEffect(() => {
     let mounted = true
@@ -507,6 +514,8 @@ const SidebarLayout = () => {
   // Only the icon rail is too narrow for the inline sub-menu. Mobile renders the full-width
   // sheet, so it keeps the normal tree.
   const isIconMode = state === 'collapsed' && !isMobile
+
+  if (!isHydrated) return null
 
   return (
     <Sidebar collapsible='icon' variant='sidebar'>

@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Cart extends Model
 {
     protected $fillable = [
-        'customer_id', 'session_token', 'cart_token', 'currency', 'status',
+        'customer_id', 'session_token', 'cart_token', 'currency', 'fulfillment_type', 'requested_delivery_date', 'status',
         'expires_at', 'billing_address', 'shipping_address', 'coupon_id',
         'shipping_method_code', 'shipping_zone_rate_id', 'shipping_total', 'discount_total',
     ];
@@ -20,6 +20,7 @@ class Cart extends Model
             'billing_address' => 'array',
             'shipping_address' => 'array',
             'expires_at' => 'datetime',
+            'requested_delivery_date' => 'date',
             'shipping_total' => 'decimal:2',
             'discount_total' => 'decimal:2',
         ];

@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class DeliveryMethod extends Model
 {
     protected $fillable = [
-        'name', 'code', 'provider', 'base_fee', 'free_delivery_minimum',
+        'name', 'code', 'provider', 'fulfillment_type', 'pickup_address', 'base_fee', 'free_delivery_minimum',
         'estimated_days_min', 'estimated_days_max', 'is_active',
     ];
 
@@ -18,6 +18,7 @@ class DeliveryMethod extends Model
             'base_fee' => 'decimal:2',
             'free_delivery_minimum' => 'decimal:2',
             'is_active' => 'boolean',
+            'pickup_address' => 'array',
         ];
     }
 

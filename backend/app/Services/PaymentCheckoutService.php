@@ -3,8 +3,10 @@
 namespace App\Services;
 
 use App\Models\PaymentTransaction;
+use App\Models\CustomerPaymentMethod;
 use App\Models\ProviderIntegration;
 use App\Models\Sale;
+use App\Support\PaystackHttp;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -14,6 +16,8 @@ use Throwable;
 
 class PaymentCheckoutService
 {
+    public function __construct(private readonly PaymentConfirmationService $confirmationService) {}
+
     public function start(Sale $sale, ?string $email, ?int $integrationId = null): array
     {
         $integrationQuery = ProviderIntegration::query()
@@ -115,6 +119,75 @@ class PaymentCheckoutService
         return $this->checkoutData($transaction->refresh());
     }
 
+    public function startSaved(Sale $sale, CustomerPaymentMethod $method, ?string $email): array
+    {
+        if (! $email || $sale->customer_id !== $method->customer_id || $method->provider !== 'paystack') {
+            throw ValidationException::withMessages([
+                'payment_method_id' => ['Choose a saved Paystack card that belongs to your account.'],
+            ]);
+        }
+
+        $integration = ProviderIntegration::query()
+            ->where('category', 'payment')
+            ->where('driver', 'paystack')
+            ->where('is_enabled', true)
+            ->where('is_default', true)
+            ->first();
+        if (! $integration) {
+            throw ValidationException::withMessages([
+                'provider_integration_id' => ['No enabled Paystack provider is configured as the default.'],
+            ]);
+        }
+
+        $transaction = DB::transaction(function () use ($sale, $integration) {
+            $lockedSale = Sale::query()->lockForUpdate()->findOrFail($sale->id);
+            if ($lockedSale->status !== 'pending') {
+                throw ValidationException::withMessages([
+                    'sale' => ['Only pending orders can start a payment.'],
+                ]);
+            }
+
+            return PaymentTransaction::create([
+                'transaction_number' => 'PT-'.Str::upper(Str::random(20)),
+                'sale_id' => $lockedSale->id,
+                'provider_integration_id' => $integration->id,
+                'provider' => 'paystack',
+                'provider_reference' => 'RP'.Str::upper(Str::random(20)),
+                'type' => 'charge',
+                'amount' => $lockedSale->total,
+                'currency' => $lockedSale->currency ?: 'GHS',
+                'status' => 'initializing',
+                'expires_at' => now()->addHours(2),
+            ]);
+        });
+
+        try {
+            $response = $this->chargeSavedPaystack($integration, $transaction, $sale, $method, $email);
+            $transaction->update([
+                'status' => 'pending',
+                'provider_transaction_id' => isset($response['id']) ? (string) $response['id'] : null,
+                'provider_payload' => [
+                    'authorization_code' => $method->provider_reference,
+                    'status' => $response['status'] ?? null,
+                ],
+            ]);
+            if (! $this->confirmationService->confirmPaystackReference(
+                $transaction->provider_reference,
+                (int) $integration->id,
+            )) {
+                throw new RuntimeException('The saved card payment could not be confirmed.');
+            }
+        } catch (Throwable $exception) {
+            $transaction->update([
+                'status' => 'failed',
+                'provider_payload' => ['initialization_error' => 'Saved card payment could not be completed.'],
+            ]);
+            throw $exception;
+        }
+
+        return $this->checkoutData($transaction->refresh());
+    }
+
     private function startPaystack(
         ProviderIntegration $integration,
         PaymentTransaction $transaction,
@@ -154,7 +227,8 @@ class PaymentCheckoutService
             $payload['callback_url'] = $configuration['callback_url'];
         }
 
-        $response = Http::withToken($credentials['secret_key'])
+        $response = PaystackHttp::client()
+            ->withToken($credentials['secret_key'])
             ->acceptJson()
             ->asJson()
             ->timeout(20)
@@ -173,6 +247,46 @@ class PaymentCheckoutService
                 'access_code' => $response['data']['access_code'] ?? null,
             ],
         ];
+    }
+
+    private function chargeSavedPaystack(
+        ProviderIntegration $integration,
+        PaymentTransaction $transaction,
+        Sale $sale,
+        CustomerPaymentMethod $method,
+        string $email,
+    ): array {
+        $credentials = $integration->credentials ?? [];
+        if (empty($credentials['secret_key'])) {
+            throw new RuntimeException('Paystack secret key is not configured.');
+        }
+
+        $response = PaystackHttp::client()
+            ->withToken($credentials['secret_key'])
+            ->acceptJson()
+            ->asJson()
+            ->timeout(20)
+            ->post('https://api.paystack.co/transaction/charge_authorization', [
+                'authorization_code' => $method->provider_reference,
+                'email' => $email,
+                'amount' => (string) $this->amountInSubunit((string) $transaction->amount),
+                'currency' => $transaction->currency,
+                'reference' => $transaction->provider_reference,
+                'metadata' => [
+                    'sale_id' => $sale->id,
+                    'sale_number' => $sale->sale_number,
+                    'payment_transaction' => $transaction->transaction_number,
+                ],
+            ])
+            ->throw()
+            ->json();
+
+        $data = $response['data'] ?? [];
+        if (($response['status'] ?? false) !== true || ($data['status'] ?? null) !== 'success') {
+            throw new RuntimeException('Paystack rejected the saved card payment.');
+        }
+
+        return $data;
     }
 
     private function amountInSubunit(string $amount): int

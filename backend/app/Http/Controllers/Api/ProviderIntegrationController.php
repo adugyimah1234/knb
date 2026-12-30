@@ -4,12 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ProviderIntegration;
+use App\Support\PaystackHttp;
 use App\Services\HubtelSmsService;
 use App\Services\SmtpEmailService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Validation\Rule;
@@ -52,6 +52,11 @@ class ProviderIntegrationController extends Controller
             'credentials' => ['api_key'],
             'configuration' => ['text_model', 'image_model'],
         ],
+        'google' => [
+            'category' => 'auth',
+            'credentials' => ['client_id'],
+            'configuration' => [],
+        ],
     ];
 
     public function index(): JsonResponse
@@ -63,6 +68,30 @@ class ProviderIntegrationController extends Controller
                 ->orderBy('name')
                 ->get()
                 ->map(fn (ProviderIntegration $integration) => $this->publicData($integration)),
+        ]);
+    }
+
+    public function publicGoogleSignIn(): JsonResponse
+    {
+        $integration = ProviderIntegration::query()
+            ->where('driver', 'google')
+            ->first();
+
+        $managedClientId = is_string($integration?->credentials['client_id'] ?? null)
+            ? trim($integration->credentials['client_id'])
+            : '';
+        $clientId = $managedClientId !== '' ? $managedClientId : config('services.google.client_id');
+
+        $clientId = is_string($clientId) ? trim($clientId) : '';
+        $enabled = $integration
+            ? ($integration->is_enabled && $integration->is_default && $managedClientId !== '')
+            : $clientId !== '';
+
+        return response()->json([
+            'data' => [
+                'enabled' => $enabled,
+                'client_id' => $clientId,
+            ],
         ]);
     }
 
@@ -99,6 +128,9 @@ class ProviderIntegrationController extends Controller
         $this->validateFeeDisclosure($driver, $data['configuration'] ?? [], $data['is_enabled'] ?? false);
         if ($driver === 'smtp') {
             $this->validateSmtpCredentials($data['credentials']);
+        }
+        if ($driver === 'google') {
+            $this->validateGoogleCredentials($data['credentials']);
         }
 
         $this->validateConfiguration($driver, $data['configuration'] ?? [], $data['is_enabled'] ?? false);
@@ -147,6 +179,9 @@ class ProviderIntegrationController extends Controller
         );
         if ($integration->driver === 'smtp' && $this->hasRequiredCredentials('smtp', $credentials)) {
             $this->validateSmtpCredentials($credentials);
+        }
+        if ($integration->driver === 'google' && $this->hasRequiredCredentials('google', $credentials)) {
+            $this->validateGoogleCredentials($credentials);
         }
         if (($data['is_enabled'] ?? $integration->is_enabled) && ! $this->hasRequiredCredentials($integration->driver, $credentials)) {
             throw ValidationException::withMessages([
@@ -213,7 +248,8 @@ class ProviderIntegrationController extends Controller
         }
 
         try {
-            $response = Http::withToken($secretKey)
+            $response = PaystackHttp::client()
+                ->withToken($secretKey)
                 ->acceptJson()
                 ->timeout(15)
                 ->get('https://api.paystack.co/integration/payment_session_timeout');
@@ -305,7 +341,9 @@ class ProviderIntegrationController extends Controller
             $integration->update([
                 'connection_status' => 'failed',
                 'last_tested_at' => now(),
-                'last_error' => 'SMTP test failed. Check the hostname, port, encryption, and credentials.',
+                'last_error' => str_contains(strtolower($exception->getMessage()), 'auth')
+                    ? 'Gmail authentication failed. Use a 16-character Gmail app password and verify 2-Step Verification.'
+                    : 'SMTP test failed. Check the hostname, port, encryption, and credentials.',
             ]);
 
             return response()->json([
@@ -473,6 +511,17 @@ class ProviderIntegrationController extends Controller
         }
     }
 
+    private function validateGoogleCredentials(array $credentials): void
+    {
+        $clientId = $credentials['client_id'] ?? null;
+        if (! is_string($clientId)
+            || ! preg_match('/\A\d+-[a-z0-9]+\.apps\.googleusercontent\.com\z/i', trim($clientId))) {
+            throw ValidationException::withMessages([
+                'credentials.client_id' => ['Enter a valid Google OAuth web client ID ending in .apps.googleusercontent.com.'],
+            ]);
+        }
+    }
+
     private function validateSmtpCredentials(array $credentials): void
     {
         if (! filter_var($credentials['port'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]])) {
@@ -484,6 +533,20 @@ class ProviderIntegrationController extends Controller
         if (! in_array($credentials['encryption'] ?? null, ['tls', 'ssl', 'none'], true)) {
             throw ValidationException::withMessages([
                 'credentials.encryption' => ['Choose tls, ssl, or none for SMTP encryption.'],
+            ]);
+        }
+
+        $host = strtolower(trim((string) ($credentials['host'] ?? '')));
+        $port = (int) $credentials['port'];
+        $encryption = $credentials['encryption'];
+        if ($host === 'smtp.gmail.com' && $encryption === 'tls' && $port !== 587) {
+            throw ValidationException::withMessages([
+                'credentials.port' => ['Gmail TLS / STARTTLS requires port 587.'],
+            ]);
+        }
+        if ($host === 'smtp.gmail.com' && $encryption === 'ssl' && $port !== 465) {
+            throw ValidationException::withMessages([
+                'credentials.port' => ['Gmail SSL / SMTPS requires port 465.'],
             ]);
         }
 

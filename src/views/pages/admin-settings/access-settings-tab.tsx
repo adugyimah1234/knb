@@ -211,7 +211,7 @@ const AccessSettingsTab = () => {
   return (
     <>
       <div className='flex flex-col gap-5'>
-        <Card>
+        <Card data-tour='settings-roles'>
           <CardHeader className='flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between'>
             <div>
               <CardTitle>Roles & permissions</CardTitle>

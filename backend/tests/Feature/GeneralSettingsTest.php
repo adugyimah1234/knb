@@ -69,6 +69,7 @@ class GeneralSettingsTest extends TestCase
             'business_region' => 'Greater Accra',
             'business_country' => 'Ghana',
             'business_tax_id' => 'C0000000000',
+            'theme_preset' => 'emerald',
             'receipt_heading' => 'Customer receipt',
             'receipt_tax_notice' => '',
             'receipt_footer' => 'Come back soon.',
@@ -83,6 +84,7 @@ class GeneralSettingsTest extends TestCase
             ->assertJsonPath('data.business_name', 'Harbour Market')
             ->assertJsonPath('data.receipt_heading', 'Customer receipt')
             ->assertJsonPath('data.receipt_paper_width', '58mm')
+            ->assertJsonPath('data.theme_preset', 'emerald')
             ->assertJsonPath('data.receipt_show_logo', false)
             ->assertJsonPath('data.receipt_show_tax_breakdown', false);
 

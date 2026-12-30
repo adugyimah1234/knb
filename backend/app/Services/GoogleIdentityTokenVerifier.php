@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Google\Auth\AccessToken;
+use App\Models\ProviderIntegration;
 
 class GoogleIdentityTokenVerifier
 {
@@ -11,7 +12,15 @@ class GoogleIdentityTokenVerifier
      */
     public function verify(string $credential): ?array
     {
-        $clientId = config('services.google.client_id');
+        $integration = ProviderIntegration::query()
+            ->where('driver', 'google')
+            ->first();
+
+        $clientId = $integration
+            ? (($integration->is_enabled && $integration->is_default)
+                ? ($integration->credentials['client_id'] ?? null)
+                : null)
+            : config('services.google.client_id');
         if (! is_string($clientId) || $clientId === '') {
             abort(503, 'Google sign-in is not configured.');
         }

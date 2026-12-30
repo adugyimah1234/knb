@@ -8,8 +8,8 @@ use App\Models\PurchaseOrder;
 use App\Models\ProviderIntegration;
 use App\Models\SupplierPortalAccount;
 use App\Models\User;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
@@ -173,9 +173,8 @@ class SmtpEmailService
         $credentials = $integration->credentials ?? [];
         $this->assertCredentials($credentials);
 
-        $mailerName = 'integration_'.$integration->id;
         $encryption = $credentials['encryption'];
-        config()->set("mail.mailers.{$mailerName}", [
+        config()->set("mail.mailers.integration_{$integration->id}", [
             'transport' => 'smtp',
             'scheme' => $encryption === 'ssl' ? 'smtps' : 'smtp',
             'host' => $credentials['host'],
@@ -185,10 +184,12 @@ class SmtpEmailService
             'timeout' => 20,
             'local_domain' => parse_url(config('app.url'), PHP_URL_HOST) ?: 'localhost',
             'auto_tls' => $encryption !== 'none',
+            'require_tls' => $encryption === 'tls',
+            'verify_peer' => ! app()->environment('local'),
         ]);
 
         try {
-            Mail::mailer($mailerName)
+            Mail::mailer("integration_{$integration->id}")
                 ->to($recipient)
                 ->send(new CustomerNotificationMail(
                     $content,
@@ -199,9 +200,9 @@ class SmtpEmailService
         } finally {
             $mailManager = Mail::getFacadeRoot();
             if (method_exists($mailManager, 'purge')) {
-                $mailManager->purge($mailerName);
+                $mailManager->purge("integration_{$integration->id}");
             }
-            config()->offsetUnset("mail.mailers.{$mailerName}");
+            config()->offsetUnset("mail.mailers.integration_{$integration->id}");
         }
     }
 

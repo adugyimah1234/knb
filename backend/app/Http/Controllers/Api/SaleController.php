@@ -5,8 +5,14 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\CashierShift;
 use App\Models\Sale;
+use App\Models\StockReservation;
 use App\Models\User;
+use App\Services\AccountingPostingService;
+use App\Services\ChannelWebhookService;
+use App\Services\CouponRedemptionService;
 use App\Services\CustomerNotificationService;
+use App\Services\InventoryStockService;
+use App\Services\LoyaltyService;
 use App\Services\SaleService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -117,6 +123,7 @@ class SaleController extends Controller
             'is_customer_note' => $data['is_customer_note'] ?? false,
             'note' => $data['note'],
         ]);
+
         return response()->json(['data' => $note], 201);
     }
 
@@ -124,8 +131,7 @@ class SaleController extends Controller
         Request $request,
         Sale $sale,
         CustomerNotificationService $notificationService,
-    ): JsonResponse
-    {
+    ): JsonResponse {
         $data = $request->validate([
             'delivery_status' => ['required', Rule::in(['pending', 'packed', 'out_for_delivery', 'delivered'])],
             'rider_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
@@ -153,6 +159,12 @@ class SaleController extends Controller
             }
 
             $deliveryStatusChanged = $data['delivery_status'] !== $lockedSale->delivery_status;
+            $effectiveCarrierName = array_key_exists('carrier_name', $data)
+                ? $data['carrier_name']
+                : $lockedSale->carrier_name;
+            $effectiveTrackingNumber = array_key_exists('carrier_tracking_number', $data)
+                ? $data['carrier_tracking_number']
+                : $lockedSale->carrier_tracking_number;
             if ($deliveryStatusChanged) {
                 $next = [
                     'pending' => 'packed',
@@ -167,9 +179,8 @@ class SaleController extends Controller
                 }
 
                 if (
-                    $lockedSale->source === 'channel'
-                    && $data['delivery_status'] === 'out_for_delivery'
-                    && (empty($data['carrier_name']) || empty($data['carrier_tracking_number']))
+                    $data['delivery_status'] === 'out_for_delivery'
+                    && (empty($effectiveCarrierName) || empty($effectiveTrackingNumber))
                 ) {
                     throw ValidationException::withMessages([
                         'carrier_tracking_number' => ['A carrier and tracking number are required before dispatch.'],
@@ -178,8 +189,8 @@ class SaleController extends Controller
             }
 
             if ($lockedSale->source === 'channel' && $data['delivery_status'] === 'out_for_delivery' && $deliveryStatusChanged) {
-                $stockService = app(\App\Services\InventoryStockService::class);
-                $reservations = \App\Models\StockReservation::query()
+                $stockService = app(InventoryStockService::class);
+                $reservations = StockReservation::query()
                     ->where('reference_type', Sale::class)
                     ->where('reference_id', $lockedSale->id)
                     ->where('status', 'reserved')
@@ -218,14 +229,14 @@ class SaleController extends Controller
                 'carrier_tracking_number',
             ])));
             if ($deliveryStatusChanged && $lockedSale->sales_channel_id) {
-                app(\App\Services\ChannelWebhookService::class)->queueEvent('order.status_changed', [
+                app(ChannelWebhookService::class)->queueEvent('order.status_changed', [
                     'external_order_id' => $lockedSale->external_order_id,
                     'sale_number' => $lockedSale->sale_number,
                     'status' => $lockedSale->status,
                     'delivery_status' => $lockedSale->delivery_status,
                 ], $lockedSale->sales_channel_id);
                 if ($lockedSale->delivery_status === 'out_for_delivery') {
-                    app(\App\Services\ChannelWebhookService::class)->queueEvent('shipment.created', [
+                    app(ChannelWebhookService::class)->queueEvent('shipment.created', [
                         'external_order_id' => $lockedSale->external_order_id,
                         'carrier' => $lockedSale->carrier_name,
                         'tracking_number' => $lockedSale->carrier_tracking_number,
@@ -253,7 +264,7 @@ class SaleController extends Controller
     public function cancel(Request $request, Sale $sale): JsonResponse
     {
         DB::transaction(function () use ($sale, $request) {
-            $stockService = app(\App\Services\InventoryStockService::class);
+            $stockService = app(InventoryStockService::class);
             $lockedSale = Sale::query()->lockForUpdate()->findOrFail($sale->id);
             if ($lockedSale->source !== 'marketplace' || $lockedSale->status !== 'pending') {
                 throw ValidationException::withMessages(['sale' => ['Only pending website orders can be cancelled.']]);
@@ -314,8 +325,10 @@ class SaleController extends Controller
                 'to_status' => $data['status'],
                 'note' => $data['note'] ?? null,
             ]);
+
             return $locked;
         });
+
         return response()->json(['data' => $updated->fresh()]);
     }
 
@@ -323,8 +336,7 @@ class SaleController extends Controller
         Request $request,
         Sale $sale,
         CustomerNotificationService $notificationService,
-    ): JsonResponse
-    {
+    ): JsonResponse {
         if ($sale->source !== 'marketplace' || $sale->status !== 'pending') {
             throw ValidationException::withMessages(['sale' => ['Only pending website orders can be marked paid.']]);
         }
@@ -353,7 +365,7 @@ class SaleController extends Controller
                 ]);
             }
 
-            app(\App\Services\CouponRedemptionService::class)->recordPaidSale($lockedSale);
+            app(CouponRedemptionService::class)->recordPaidSale($lockedSale);
             $lockedSale->update([
                 'status' => 'paid',
                 'payment_method' => $payment['payment_method'],
@@ -369,8 +381,8 @@ class SaleController extends Controller
                 'amount_base' => number_format((float) $lockedSale->total * (float) $lockedSale->exchange_rate, 2, '.', ''),
                 'reference' => $payment['reference'] ?? null,
             ]);
-            app(\App\Services\AccountingPostingService::class)->recordPaidSale($lockedSale);
-            app(\App\Services\LoyaltyService::class)->awardForSale($lockedSale);
+            app(AccountingPostingService::class)->recordPaidSale($lockedSale);
+            app(LoyaltyService::class)->awardForSale($lockedSale);
             $notificationService->queueSaleEvent($lockedSale, 'payment_confirmed');
 
             return $lockedSale;

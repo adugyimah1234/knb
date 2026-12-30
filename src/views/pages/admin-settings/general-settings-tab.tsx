@@ -26,13 +26,68 @@ import {
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : 'The request could not be completed.'
 
-const GeneralSettingsTab = () => {
+const extractLogoPalette = (imageUrl: string): Promise<string[]> =>
+  new Promise(resolve => {
+    const image = new Image()
+    image.crossOrigin = 'anonymous'
+    image.onload = () => {
+      const canvas = document.createElement('canvas')
+      const size = 64
+      canvas.width = size
+      canvas.height = size
+      const context = canvas.getContext('2d', { willReadFrequently: true })
+      if (!context) {
+        resolve([])
+        return
+      }
+      context.drawImage(image, 0, 0, size, size)
+      const pixels = context.getImageData(0, 0, size, size).data
+      const buckets = new Map<string, number>()
+      for (let index = 0; index < pixels.length; index += 16) {
+        const red = pixels[index]
+        const green = pixels[index + 1]
+        const blue = pixels[index + 2]
+        const alpha = pixels[index + 3]
+        if (alpha < 180) continue
+        const saturation = Math.max(red, green, blue) - Math.min(red, green, blue)
+        if (saturation < 18) continue
+        const key = `#${[red, green, blue].map(value => Math.round(value / 32) * 32).map(value => Math.min(255, value).toString(16).padStart(2, '0')).join('')}`
+        buckets.set(key, (buckets.get(key) ?? 0) + 1)
+      }
+      resolve([...buckets.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([color]) => color))
+    }
+    image.onerror = () => resolve([])
+    image.src = imageUrl
+  })
+
+type GeneralSettingsTabProps = {
+  section?: 'all' | 'identity' | 'brand' | 'receipt' | 'theme'
+}
+
+const themeOptions: {
+  value: GeneralSettingsRecord['theme_preset']
+  label: string
+  description: string
+  swatch: string
+}[] = [
+  { value: 'neutral', label: 'Neutral', description: 'Clean graphite accents for a quiet, professional workspace.', swatch: '#344054' },
+  { value: 'blue', label: 'Cobalt blue', description: 'A trusted blue accent with restrained contrast.', swatch: '#315fc7' },
+  { value: 'emerald', label: 'Emerald', description: 'A calm green accent for modern retail teams.', swatch: '#176b4d' },
+  { value: 'amber', label: 'Amber', description: 'A warm, understated accent for established brands.', swatch: '#8a5a13' },
+  { value: 'rose', label: 'Rose', description: 'A refined muted rose accent without bright saturation.', swatch: '#9b3b4a' },
+  { value: 'violet', label: 'Violet', description: 'A polished violet accent for modern, creative teams.', swatch: '#7c3aed' },
+  { value: 'orange', label: 'Orange', description: 'A warm orange accent with clear retail energy.', swatch: '#c2410c' },
+  { value: 'cyan', label: 'Cyan', description: 'A fresh cyan accent with a clean professional feel.', swatch: '#0e7490' },
+]
+
+const GeneralSettingsTab = ({ section = 'all' }: GeneralSettingsTabProps) => {
   const { setSettings: setBranding } = useBranding()
   const [settings, setSettings] = useState<GeneralSettingsRecord | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [uploadingAsset, setUploadingAsset] = useState<'logo' | 'favicon' | null>(null)
+  const [logoPalette, setLogoPalette] = useState<string[]>([])
 
   const loadSettings = useCallback(async () => {
     try {
@@ -53,8 +108,22 @@ const GeneralSettingsTab = () => {
     void loadSettings()
   }, [loadSettings])
 
+  useEffect(() => {
+    if (!settings?.logo_url) {
+      setLogoPalette([])
+      return
+    }
+    void extractLogoPalette(settings.logo_url).then(setLogoPalette)
+  }, [settings?.logo_url])
+
   const updateField = <K extends keyof GeneralSettingsRecord>(key: K, value: GeneralSettingsRecord[K]) => {
-    setSettings(previous => previous ? { ...previous, [key]: value } : previous)
+    if (!settings) return
+    const next = { ...settings, [key]: value }
+    setSettings(next)
+    if (key === 'theme_preset' || key === 'theme_primary' || key === 'theme_accent' ||
+        key === 'theme_heading_font' || key === 'theme_font' || key === 'theme_radius') {
+      setBranding(next)
+    }
   }
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
@@ -76,6 +145,12 @@ const GeneralSettingsTab = () => {
         business_region: settings.business_region,
         business_country: settings.business_country,
         business_tax_id: settings.business_tax_id,
+        theme_preset: settings.theme_preset,
+        theme_primary: settings.theme_primary,
+        theme_accent: settings.theme_accent,
+        theme_heading_font: settings.theme_heading_font,
+        theme_font: settings.theme_font,
+        theme_radius: settings.theme_radius,
         receipt_heading: settings.receipt_heading,
         receipt_tax_notice: settings.receipt_tax_notice,
         receipt_footer: settings.receipt_footer,
@@ -185,6 +260,12 @@ const GeneralSettingsTab = () => {
     </div>
   )
 
+  const showIdentity = section === 'all' || section === 'identity'
+  const showBrand = section === 'all' || section === 'brand'
+  const showReceipt = section === 'all' || section === 'receipt'
+  const showTheme = section === 'all' || section === 'theme'
+  const showTwoColumn = showIdentity && (showBrand || showReceipt)
+
   const assetPanel = (asset: 'logo' | 'favicon') => {
     const isLogo = asset === 'logo'
     const assetUrl = isLogo ? settings.logo_url : settings.favicon_url
@@ -245,9 +326,166 @@ const GeneralSettingsTab = () => {
   return (
     <form onSubmit={save} className='flex flex-col gap-5'>
       {loadError && <Alert variant='destructive'><AlertDescription>{loadError}</AlertDescription></Alert>}
-      <div className='grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]'>
+      {showTheme && (
+        <Card data-tour='settings-theme'>
+          <CardHeader>
+            <CardTitle>Theme</CardTitle>
+            <CardDescription>
+              Choose a professional shadcn-style palette, then customize colors, fonts, borders, and radius.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className='space-y-6'>
+            <div>
+              <p className='mb-3 text-sm font-medium'>Color palette</p>
+              <div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-4'>
+                {themeOptions.map(option => {
+                  const isSelected = settings.theme_preset === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      type='button'
+                      className={`rounded-lg border p-3 text-left transition-colors ${
+                        isSelected ? 'border-primary bg-primary/5' : 'hover:border-primary/40 hover:bg-muted/40'
+                      }`}
+                      onClick={() => {
+                        updateField('theme_preset', option.value)
+                      }}
+                      aria-pressed={isSelected}
+                    >
+                      <span className='flex items-center gap-3'>
+                        <span className='size-7 shrink-0 rounded-md border border-black/10' style={{ backgroundColor: option.swatch }} />
+                        <span className='font-medium'>{option.label}</span>
+                      </span>
+                    </button>
+                  )
+                })}
+                <button
+                  type='button'
+                  className={`rounded-lg border p-3 text-left transition-colors ${
+                    settings.theme_preset === 'custom' ? 'border-primary bg-primary/5' : 'hover:border-primary/40 hover:bg-muted/40'
+                  }`}
+                  onClick={() => updateField('theme_preset', 'custom')}
+                  aria-pressed={settings.theme_preset === 'custom'}
+                >
+                  <span className='flex items-center gap-3'>
+                    <span className='size-7 shrink-0 rounded-md border border-black/10 bg-[conic-gradient(red,yellow,lime,aqua,blue,magenta,red)]' />
+                    <span className='font-medium'>Custom</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div className='grid gap-4 lg:grid-cols-2'>
+              <label className='flex items-center justify-between gap-4 rounded-lg border p-3'>
+                <span>
+                  <span className='block text-sm font-medium'>Primary color</span>
+                  <span className='text-xs text-muted-foreground'>Buttons, links, focus rings, and sidebar accents</span>
+                </span>
+                <input
+                  type='color'
+                  value={settings.theme_primary}
+                  onChange={event => {
+                    updateField('theme_preset', 'custom')
+                    updateField('theme_primary', event.target.value)
+                  }}
+                  className='size-11 cursor-pointer rounded-md border-0 bg-transparent p-0'
+                  aria-label='Primary theme color'
+                />
+              </label>
+              <label className='flex items-center justify-between gap-4 rounded-lg border p-3'>
+                <span>
+                  <span className='block text-sm font-medium'>Accent color</span>
+                  <span className='text-xs text-muted-foreground'>Hover, selected, and subtle background states</span>
+                </span>
+                <input
+                  type='color'
+                  value={settings.theme_accent}
+                  onChange={event => {
+                    updateField('theme_preset', 'custom')
+                    updateField('theme_accent', event.target.value)
+                  }}
+                  className='size-11 cursor-pointer rounded-md border-0 bg-transparent p-0'
+                  aria-label='Accent theme color'
+                />
+              </label>
+            </div>
+
+            {logoPalette.length > 0 && (
+              <div className='rounded-lg border p-4'>
+                <p className='text-sm font-medium'>Colors suggested from your logo</p>
+                <p className='mt-1 text-xs text-muted-foreground'>Choose a dominant color for a palette based on your brand.</p>
+                <div className='mt-3 flex flex-wrap gap-2'>
+                  {logoPalette.map(color => (
+                    <button
+                      key={color}
+                      type='button'
+                      className='size-9 rounded-full border-2 border-background ring-1 ring-border'
+                      style={{ backgroundColor: color }}
+                      onClick={() => {
+                        updateField('theme_preset', 'custom')
+                        updateField('theme_primary', color)
+                      }}
+                      aria-label={`Use ${color} as the primary color`}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className='grid gap-4 md:grid-cols-3'>
+              <label className='flex flex-col gap-1.5 text-sm'>
+                <span className='font-medium'>Heading font</span>
+                <select
+                  className='h-9 rounded-md border bg-background px-3'
+                  value={settings.theme_heading_font}
+                  onChange={event => updateField('theme_heading_font', event.target.value as GeneralSettingsRecord['theme_heading_font'])}
+                >
+                  <option value='geist'>Geist</option>
+                  <option value='inter'>Inter</option>
+                  <option value='serif'>Serif</option>
+                  <option value='mono'>Monospace</option>
+                </select>
+              </label>
+              <label className='flex flex-col gap-1.5 text-sm'>
+                <span className='font-medium'>Interface font</span>
+                <select
+                  className='h-9 rounded-md border bg-background px-3'
+                  value={settings.theme_font}
+                  onChange={event => updateField('theme_font', event.target.value as GeneralSettingsRecord['theme_font'])}
+                >
+                  <option value='geist'>Geist</option>
+                  <option value='inter'>Inter</option>
+                  <option value='serif'>Serif</option>
+                  <option value='mono'>Monospace</option>
+                </select>
+              </label>
+              <label className='flex flex-col gap-1.5 text-sm'>
+                <span className='font-medium'>Corner radius</span>
+                <select
+                  className='h-9 rounded-md border bg-background px-3'
+                  value={settings.theme_radius}
+                  onChange={event => updateField('theme_radius', event.target.value as GeneralSettingsRecord['theme_radius'])}
+                >
+                  <option value='sharp'>Sharp</option>
+                  <option value='rounded'>Rounded</option>
+                  <option value='pill'>Soft pill</option>
+                </select>
+              </label>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {(showIdentity || showBrand || showReceipt) && (
+        <div
+        className={`grid gap-5 ${
+          showTwoColumn
+            ? 'xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]'
+            : ''
+        }`}
+      >
         <div className='flex flex-col gap-5'>
-          <Card data-tour='settings-general'>
+          {showIdentity && <Card data-tour='settings-general'>
             <CardHeader>
               <CardTitle>Store identity</CardTitle>
               <CardDescription>These details appear across the app and on customer receipts.</CardDescription>
@@ -274,9 +512,9 @@ const GeneralSettingsTab = () => {
                 />
               </label>
             </CardContent>
-          </Card>
+          </Card>}
 
-          <Card data-tour='settings-receipt'>
+          {showReceipt && <Card data-tour='settings-receipt'>
             <CardHeader>
               <CardTitle>Receipt layout</CardTitle>
               <CardDescription>Choose what prints on POS receipts and fit the paper used by your printer.</CardDescription>
@@ -311,11 +549,11 @@ const GeneralSettingsTab = () => {
                 {receiptToggle('receipt_show_payment_details', 'Show payment details', 'Print the payment method and tendered amount.')}
               </div>
             </CardContent>
-          </Card>
+          </Card>}
         </div>
 
-        <div className='flex flex-col gap-5'>
-          <Card>
+        {(showBrand || showReceipt) && <div className='flex flex-col gap-5'>
+          {showBrand && <Card data-tour='settings-brand'>
             <CardHeader>
               <CardTitle>Brand assets</CardTitle>
               <CardDescription>Use your own logo in the sidebar and receipts, and favicon in browser tabs.</CardDescription>
@@ -324,9 +562,9 @@ const GeneralSettingsTab = () => {
               {assetPanel('logo')}
               {assetPanel('favicon')}
             </CardContent>
-          </Card>
+          </Card>}
 
-          <Card className='overflow-hidden'>
+          {showReceipt && <Card className='overflow-hidden'>
             <CardHeader>
               <div className='flex items-center justify-between gap-3'>
                 <div>
@@ -359,9 +597,10 @@ const GeneralSettingsTab = () => {
                 {settings.receipt_footer && <p className='mt-2 text-[10px]'>{settings.receipt_footer}</p>}
               </div>
             </CardContent>
-          </Card>
+          </Card>}
+        </div>}
         </div>
-      </div>
+      )}
 
       <div className='flex justify-end'>
         <Button type='submit' disabled={isSaving || uploadingAsset !== null}>

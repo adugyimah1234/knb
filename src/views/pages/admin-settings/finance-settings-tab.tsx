@@ -330,7 +330,7 @@ const FinanceSettingsTab = () => {
   return (
     <>
       <div className='grid items-start gap-5 xl:grid-cols-2'>
-        <Card>
+        <Card data-tour='settings-tax'>
           <CardHeader className='flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between'>
             <div>
               <CardTitle>Tax rates</CardTitle>

@@ -4,7 +4,7 @@ namespace App\Services;
 
 use App\Models\PaymentTransaction;
 use App\Models\Refund;
-use Illuminate\Support\Facades\Http;
+use App\Support\PaystackHttp;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -62,7 +62,8 @@ class PaymentRefundService
         }
 
         try {
-            $response = Http::withToken($secretKey)
+            $response = PaystackHttp::client()
+                ->withToken($secretKey)
                 ->acceptJson()
                 ->asJson()
                 ->timeout(20)

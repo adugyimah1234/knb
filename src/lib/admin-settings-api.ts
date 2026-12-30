@@ -151,13 +151,63 @@ export type TaxRatePayload = Pick<
   'name' | 'code' | 'rate' | 'is_compound' | 'position' | 'is_active'
 >
 
-export type ProviderDriver = 'paystack' | 'hubtel_checkout' | 'expresspay' | 'hubtel_sms' | 'smtp' | 'gemini'
+export type DeliveryMethodRecord = {
+  id: number
+  name: string
+  code: string
+  provider: string | null
+  base_fee: string
+  free_delivery_minimum: string | null
+  estimated_days_min: number
+  estimated_days_max: number
+  is_active: boolean
+}
+
+export type DeliveryZoneRateRecord = {
+  id: number
+  delivery_zone_id: number
+  delivery_method_id: number
+  minimum_weight: string
+  maximum_weight: string | null
+  fee: string
+  method?: DeliveryMethodRecord
+}
+
+export type DeliveryZoneRecord = {
+  id: number
+  name: string
+  code: string | null
+  description: string | null
+  regions: string[]
+  postal_codes: string[]
+  is_active: boolean
+  rates?: DeliveryZoneRateRecord[]
+}
+
+export type DeliveryMethodPayload = Pick<
+  DeliveryMethodRecord,
+  'name' | 'code' | 'base_fee' | 'free_delivery_minimum' | 'estimated_days_min' | 'estimated_days_max' | 'is_active'
+> & {
+  provider?: string
+}
+
+export type DeliveryZonePayload = Pick<
+  DeliveryZoneRecord,
+  'name' | 'code' | 'description' | 'regions' | 'postal_codes' | 'is_active'
+>
+
+export type DeliveryZoneRatePayload = Pick<
+  DeliveryZoneRateRecord,
+  'delivery_method_id' | 'minimum_weight' | 'maximum_weight' | 'fee'
+>
+
+export type ProviderDriver = 'paystack' | 'hubtel_checkout' | 'expresspay' | 'hubtel_sms' | 'smtp' | 'gemini' | 'google'
 
 export type ProviderIntegrationRecord = {
   id: number
   code: string
   name: string
-  category: 'payment' | 'sms' | 'email' | 'ai'
+  category: 'payment' | 'sms' | 'email' | 'ai' | 'auth'
   driver: ProviderDriver
   configuration: Record<string, unknown> | null
   credential_fields: string[]
@@ -200,6 +250,12 @@ export type NotificationTemplatePayload = Partial<
 export type GeneralSettingsRecord = {
   app_name: string
   business_name: string
+  theme_preset: 'neutral' | 'blue' | 'emerald' | 'amber' | 'rose' | 'violet' | 'orange' | 'cyan' | 'custom'
+  theme_primary: string
+  theme_accent: string
+  theme_heading_font: 'geist' | 'inter' | 'serif' | 'mono'
+  theme_font: 'geist' | 'inter' | 'serif' | 'mono'
+  theme_radius: 'sharp' | 'rounded' | 'pill'
   legal_name: string
   business_email: string
   business_phone: string
@@ -339,6 +395,30 @@ export const createAdminTaxRate = (payload: TaxRatePayload) =>
 
 export const updateAdminTaxRate = (id: number, payload: Partial<TaxRatePayload>) =>
   apiRequest<TaxRateRecord>(`/tax-rates/${id}`, { method: 'PATCH', body: JSON.stringify(payload) })
+
+export const getDeliveryMethods = () =>
+  apiRequest<DeliveryMethodRecord[]>('/delivery-methods')
+
+export const createDeliveryMethod = (payload: DeliveryMethodPayload) =>
+  apiRequest<DeliveryMethodRecord>('/delivery-methods', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+
+export const getDeliveryZones = () =>
+  apiRequest<DeliveryZoneRecord[]>('/delivery-zones')
+
+export const createDeliveryZone = (payload: DeliveryZonePayload) =>
+  apiRequest<DeliveryZoneRecord>('/delivery-zones', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+
+export const createDeliveryZoneRate = (zoneId: number, payload: DeliveryZoneRatePayload) =>
+  apiRequest<DeliveryZoneRateRecord>(`/delivery-zones/${zoneId}/rates`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
 
 export const getAdminRoles = () => apiRequest<RoleRecord[]>('/admin/roles')
 

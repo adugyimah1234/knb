@@ -105,7 +105,7 @@ const AiToolsTab = () => {
         </AlertDescription>
       </Alert>
 
-      <Card>
+      <Card data-tour='settings-ai'>
         <CardHeader>
           <div className='flex flex-wrap items-start justify-between gap-3'>
             <div>

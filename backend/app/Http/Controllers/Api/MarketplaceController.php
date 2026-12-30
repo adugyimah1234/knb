@@ -3,14 +3,15 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CustomerPaymentMethod;
 use App\Models\Product;
 use App\Models\ProviderIntegration;
 use App\Models\Sale;
-use App\Services\SaleService;
-use App\Services\PaymentCheckoutService;
-use App\Services\PaymentConfirmationService;
 use App\Services\CustomerNotificationService;
 use App\Services\InventoryStockService;
+use App\Services\PaymentCheckoutService;
+use App\Services\PaymentConfirmationService;
+use App\Services\SaleService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -96,6 +97,7 @@ class MarketplaceController extends Controller
             ->where(function ($query) use ($identifier) {
                 if (ctype_digit($identifier)) {
                     $query->whereKey((int) $identifier);
+
                     return;
                 }
 
@@ -234,8 +236,7 @@ class MarketplaceController extends Controller
         Request $request,
         SaleService $saleService,
         CustomerNotificationService $notificationService,
-    ): JsonResponse
-    {
+    ): JsonResponse {
         $data = $request->validate([
             'customer_name' => ['required', 'string', 'max:255'],
             'customer_phone' => ['required', 'string', 'max:32'],
@@ -270,18 +271,36 @@ class MarketplaceController extends Controller
         $sale = Sale::query()
             ->where('source', 'marketplace')
             ->where('tracking_token', $trackingToken)
+            ->with(['items', 'rider:id,name'])
             ->firstOrFail();
         $payment = $sale->paymentTransactions()->latest('id')->first();
 
         return response()->json([
             'data' => [
                 'sale_number' => $sale->sale_number,
+                'tracking_token' => $sale->tracking_token,
                 'status' => $sale->status,
                 'payment_status' => $payment?->status,
+                'subtotal' => $sale->subtotal,
+                'tax_total' => $sale->tax_total,
+                'shipping_total' => $sale->shipping_total,
+                'discount_total' => $sale->discount_total,
                 'total' => $sale->total,
                 'currency' => $sale->currency,
                 'delivery_status' => $sale->delivery_status,
+                'carrier_name' => $sale->carrier_name,
+                'carrier_tracking_number' => $sale->carrier_tracking_number,
+                'rider_name' => $sale->rider?->name,
+                'created_at' => $sale->created_at,
                 'updated_at' => $sale->updated_at,
+                'items' => $sale->items->map(fn ($item) => [
+                    'product_id' => $item->product_id,
+                    'product_variant_id' => $item->product_variant_id,
+                    'name' => $item->product_name,
+                    'quantity' => $item->quantity,
+                    'unit_price' => $item->unit_price,
+                    'line_total' => $item->line_total,
+                ]),
             ],
         ]);
     }
@@ -306,6 +325,33 @@ class MarketplaceController extends Controller
             $sale,
             $email,
             $data['provider_integration_id'] ?? null,
+        );
+
+        return response()->json(['data' => $result], 201);
+    }
+
+    public function initializeSavedPayment(
+        Request $request,
+        string $trackingToken,
+        PaymentCheckoutService $checkoutService,
+    ): JsonResponse {
+        $data = $request->validate([
+            'email' => ['nullable', 'email', 'max:255'],
+            'payment_method_id' => ['required', 'integer', 'exists:customer_payment_methods,id'],
+        ]);
+        $sale = Sale::query()
+            ->where('source', 'marketplace')
+            ->where('tracking_token', $trackingToken)
+            ->firstOrFail();
+        $method = CustomerPaymentMethod::query()
+            ->whereKey($data['payment_method_id'])
+            ->where('customer_id', $sale->customer_id)
+            ->firstOrFail();
+
+        $result = $checkoutService->startSaved(
+            $sale,
+            $method,
+            $data['email'] ?? $sale->customer_email,
         );
 
         return response()->json(['data' => $result], 201);

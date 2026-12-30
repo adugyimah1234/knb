@@ -30,11 +30,13 @@ use App\Http\Controllers\Api\OfflineSaleSyncController;
 use App\Http\Controllers\Api\MarketplaceController;
 use App\Http\Controllers\Api\StoreApiController;
 use App\Http\Controllers\Api\StorefrontCustomerController;
+use App\Http\Controllers\Api\StockNotificationController;
 use App\Http\Controllers\Api\ProductImportExportController;
 use App\Http\Controllers\Api\ProductMediaController;
 use App\Http\Controllers\Api\ProductReviewController;
 use App\Http\Controllers\Api\ProductTaxonomyController;
 use App\Http\Controllers\Api\CommerceConfigurationController;
+use App\Http\Controllers\Api\CommunicationController;
 use App\Http\Controllers\Api\PaymentWebhookController;
 use App\Http\Controllers\Api\PayrollController;
 use App\Http\Controllers\Api\PosBootstrapController;
@@ -65,6 +67,7 @@ Route::post('/supplier-portal/login', [SupplierPortalController::class, 'login']
 Route::post('/supplier-portal/activate', [SupplierPortalController::class, 'activate'])->middleware('throttle:10,1');
 Route::get('/general-settings/public', [GeneralSettingsController::class, 'publicSettings']);
 Route::get('/website-settings/public', [WebsiteSettingsController::class, 'publicStatus']);
+Route::get('/store/v1/auth/google/config', [ProviderIntegrationController::class, 'publicGoogleSignIn']);
 
 Route::prefix('supplier-portal')->middleware(['auth:sanctum', 'supplier.portal'])->group(function () {
     Route::get('/me', [SupplierPortalController::class, 'me']);
@@ -82,12 +85,26 @@ Route::prefix('webhooks/payments')->middleware('throttle:120,1')->group(function
     Route::post('/hubtel_checkout/{code}', [PaymentWebhookController::class, 'hubtel']);
 });
 
+Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
+    Route::get('/communication/users', [CommunicationController::class, 'users']);
+    Route::get('/communication/threads', [CommunicationController::class, 'threads']);
+    Route::post('/communication/threads', [CommunicationController::class, 'start']);
+    Route::post('/communication/threads/{thread}/accept', [CommunicationController::class, 'accept']);
+    Route::post('/communication/threads/{thread}/block', [CommunicationController::class, 'block']);
+    Route::get('/communication/threads/{thread}/messages', [CommunicationController::class, 'messages']);
+    Route::post('/communication/threads/{thread}/messages', [CommunicationController::class, 'send']);
+    Route::get('/notifications', [CommunicationController::class, 'notifications']);
+    Route::post('/notifications/{notification}/read', [CommunicationController::class, 'markNotificationRead']);
+    Route::post('/notifications/read-all', [CommunicationController::class, 'markAllNotificationsRead']);
+});
+
 Route::middleware(['storefront.enabled', 'marketplace.key', 'throttle:60,1'])->prefix('marketplace')->group(function () {
     Route::get('/payment-provider', [MarketplaceController::class, 'paymentProvider']);
     Route::get('/products', [MarketplaceController::class, 'products']);
     Route::get('/products/{identifier}', [MarketplaceController::class, 'product']);
     Route::post('/orders', [MarketplaceController::class, 'createOrder']);
     Route::post('/orders/{trackingToken}/payment', [MarketplaceController::class, 'initializePayment']);
+    Route::post('/orders/{trackingToken}/payment/saved', [MarketplaceController::class, 'initializeSavedPayment']);
     Route::post('/orders/{trackingToken}/payment/verify', [MarketplaceController::class, 'verifyPayment']);
     Route::get('/orders/{trackingToken}', [MarketplaceController::class, 'trackOrder']);
 });
@@ -108,12 +125,27 @@ Route::prefix('store/v1')->middleware(['storefront.enabled', 'throttle:120,1'])-
     Route::get('/cart/shipping-rates', [StoreApiController::class, 'shippingRates']);
     Route::post('/cart/shipping-rate', [StoreApiController::class, 'selectShipping']);
     Route::post('/checkout', [StoreApiController::class, 'checkout']);
+    Route::post('/stock-notifications', [StockNotificationController::class, 'store'])->middleware('throttle:5,1');
 
     Route::middleware('auth:sanctum')->prefix('customer')->group(function () {
         Route::get('/', [StorefrontCustomerController::class, 'show']);
         Route::put('/', [StorefrontCustomerController::class, 'update']);
+        Route::delete('/', [StorefrontCustomerController::class, 'deleteAccount']);
         Route::put('/password', [StorefrontCustomerController::class, 'updatePassword']);
         Route::get('/orders', [StorefrontCustomerController::class, 'orders']);
+        Route::post('/orders/{saleNumber}/cancel', [StorefrontCustomerController::class, 'cancelOrder']);
+        Route::post('/orders/{saleNumber}/returns', [StorefrontCustomerController::class, 'requestReturn']);
+        Route::get('/addresses', [StorefrontCustomerController::class, 'addresses']);
+        Route::post('/addresses', [StorefrontCustomerController::class, 'storeAddress']);
+        Route::put('/addresses/{address}', [StorefrontCustomerController::class, 'updateAddress']);
+        Route::delete('/addresses/{address}', [StorefrontCustomerController::class, 'deleteAddress']);
+        Route::post('/addresses/{address}/default', [StorefrontCustomerController::class, 'setDefaultAddress']);
+        Route::get('/wishlist', [StorefrontCustomerController::class, 'wishlist']);
+        Route::post('/wishlist', [StorefrontCustomerController::class, 'addWishlist']);
+        Route::delete('/wishlist/{product}', [StorefrontCustomerController::class, 'removeWishlist']);
+        Route::get('/payment-methods', [StorefrontCustomerController::class, 'paymentMethods']);
+        Route::delete('/payment-methods/{paymentMethod}', [StorefrontCustomerController::class, 'deletePaymentMethod']);
+        Route::post('/payment-methods/{paymentMethod}/default', [StorefrontCustomerController::class, 'setDefaultPaymentMethod']);
         Route::post('/logout', [StorefrontCustomerController::class, 'logout']);
     });
 });

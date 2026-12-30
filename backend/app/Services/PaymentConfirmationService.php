@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\PaymentTransaction;
+use App\Models\CustomerPaymentMethod;
+use App\Support\PaystackHttp;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -31,7 +33,8 @@ class PaymentConfirmationService
             throw new RuntimeException('Paystack secret key is not configured.');
         }
 
-        $response = Http::withToken($secretKey)
+        $response = PaystackHttp::client()
+            ->withToken($secretKey)
             ->acceptJson()
             ->timeout(20)
             ->get('https://api.paystack.co/transaction/verify/'.rawurlencode($reference))
@@ -70,6 +73,7 @@ class PaymentConfirmationService
                 'amount' => $data['amount'],
                 'currency' => $data['currency'],
             ],
+            'authorization' => $data['authorization'] ?? null,
         ]);
     }
 
@@ -287,6 +291,7 @@ class PaymentConfirmationService
                 'amount_paid' => $sale->total,
                 'balance_due' => '0.00',
             ]);
+            $this->savePaymentMethod($sale, $verified['authorization'] ?? null);
             $sale->payments()->firstOrCreate(
                 ['reference' => $lockedTransaction->provider_reference],
                 [
@@ -314,5 +319,30 @@ class PaymentConfirmationService
 
             return true;
         });
+    }
+
+    private function savePaymentMethod(\App\Models\Sale $sale, ?array $authorization): void
+    {
+        if (! $sale->customer_id || ! is_array($authorization)) {
+            return;
+        }
+        $code = $authorization['authorization_code'] ?? null;
+        if (! is_string($code) || $code === '') {
+            return;
+        }
+
+        $method = CustomerPaymentMethod::query()->updateOrCreate([
+            'customer_id' => $sale->customer_id,
+            'provider' => 'paystack',
+            'provider_reference' => $code,
+        ], [
+            'brand' => $authorization['card_type'] ?? $authorization['brand'] ?? null,
+            'last4' => $authorization['last4'] ?? null,
+            'exp_month' => $authorization['exp_month'] ?? null,
+            'exp_year' => $authorization['exp_year'] ?? null,
+        ]);
+        if (! CustomerPaymentMethod::query()->where('customer_id', $sale->customer_id)->where('is_default', true)->exists()) {
+            $method->update(['is_default' => true]);
+        }
     }
 }

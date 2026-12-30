@@ -3,11 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\Customer;
+use App\Models\CustomerPaymentMethod;
+use App\Models\Product;
+use App\Models\ProviderIntegration;
+use App\Models\Sale;
 use App\Models\User;
 use App\Services\GoogleIdentityTokenVerifier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class StorefrontCustomerAccountTest extends TestCase
@@ -18,6 +23,57 @@ class StorefrontCustomerAccountTest extends TestCase
     {
         parent::setUp();
         $this->withoutMiddleware(ThrottleRequests::class);
+    }
+
+    public function test_registration_reuses_existing_customer_and_links_historical_marketplace_sale(): void
+    {
+        $legacy = Customer::create([
+            'name' => 'Morrison Adu',
+            'email' => 'morrison@example.com',
+            'phone' => '+233558477190',
+            'is_active' => true,
+        ]);
+
+        Sale::create([
+            'sale_number' => 'SL-HISTORICAL-001',
+            'customer_id' => $legacy->id,
+            'customer_name' => 'Morrison Adu',
+            'customer_email' => 'morrison@example.com',
+            'currency' => 'GHS',
+            'subtotal' => '100.00',
+            'tax_total' => '20.00',
+            'total' => '120.00',
+            'payment_method' => 'online',
+            'status' => 'pending',
+            'source' => 'marketplace',
+            'delivery_status' => 'pending',
+            'tracking_token' => (string) Str::uuid(),
+        ]);
+
+        $registration = $this->postJson('/api/store/v1/customer/register', [
+            'name' => 'Morrison Adu',
+            'email' => 'morrison@example.com',
+            'phone' => '+233558477190',
+            'password' => 'a-safe-password-123',
+            'password_confirmation' => 'a-safe-password-123',
+        ])->assertCreated();
+
+        $token = $registration->json('data.token');
+        $customer = Customer::query()->where('account_email', 'morrison@example.com')->firstOrFail();
+
+        $this->assertDatabaseHas('customers', [
+            'id' => $legacy->id,
+            'account_email' => 'morrison@example.com',
+        ]);
+        $this->assertDatabaseHas('sales', [
+            'sale_number' => 'SL-HISTORICAL-001',
+            'customer_id' => $customer->id,
+        ]);
+
+        $this->withToken($token)
+            ->getJson('/api/store/v1/customer/orders')
+            ->assertOk()
+            ->assertJsonFragment(['sale_number' => 'SL-HISTORICAL-001']);
     }
 
     public function test_customer_can_register_sign_in_and_sign_out_without_receiving_password_data(): void
@@ -108,6 +164,178 @@ class StorefrontCustomerAccountTest extends TestCase
             'email' => 'ama@example.com',
             'password' => 'an-even-safer-password-456',
         ])->assertOk();
+    }
+
+    public function test_customer_can_change_email_and_delete_account(): void
+    {
+        $registration = $this->postJson('/api/store/v1/customer/register', [
+            'name' => 'Ama Mensah',
+            'email' => 'ama@example.com',
+            'phone' => '+233200000001',
+            'password' => 'a-safe-password-123',
+            'password_confirmation' => 'a-safe-password-123',
+        ])->assertCreated();
+        $token = $registration->json('data.token');
+        $customer = Customer::query()->where('account_email', 'ama@example.com')->firstOrFail();
+
+        $this->withToken($token)->putJson('/api/store/v1/customer', [
+            'name' => 'Ama Mensah',
+            'phone' => '+233200000001',
+            'email' => 'new@example.com',
+        ])->assertOk()->assertJsonPath('data.email', 'new@example.com');
+
+        $this->assertDatabaseHas('customers', [
+            'id' => $customer->id,
+            'account_email' => 'new@example.com',
+        ]);
+
+        $this->withToken($token)->deleteJson('/api/store/v1/customer')->assertOk();
+        $this->assertDatabaseMissing('customers', ['id' => $customer->id]);
+    }
+
+    public function test_customer_can_manage_saved_addresses_and_only_one_default(): void
+    {
+        $registration = $this->postJson('/api/store/v1/customer/register', [
+            'name' => 'Ama Mensah',
+            'email' => 'ama@example.com',
+            'phone' => '+233200000001',
+            'password' => 'a-safe-password-123',
+            'password_confirmation' => 'a-safe-password-123',
+        ])->assertCreated();
+        $token = $registration->json('data.token');
+
+        $first = $this->withToken($token)->postJson('/api/store/v1/customer/addresses', [
+            'label' => 'Home',
+            'recipient_name' => 'Ama Mensah',
+            'phone' => '+233200000001',
+            'address_line_1' => '12 Market Street',
+            'city' => 'Accra',
+            'region' => 'Greater Accra',
+            'postal_code' => 'GA-123',
+            'country' => 'gh',
+            'is_default' => true,
+        ])->assertCreated()->assertJsonPath('data.is_default', true);
+
+        $second = $this->withToken($token)->postJson('/api/store/v1/customer/addresses', [
+            'label' => 'Work',
+            'recipient_name' => 'Ama Mensah',
+            'phone' => '+233200000002',
+            'address_line_1' => '5 Office Road',
+            'city' => 'Tema',
+            'region' => 'Greater Accra',
+            'country' => 'GH',
+            'is_default' => true,
+        ])->assertCreated()->assertJsonPath('data.is_default', true);
+
+        $this->assertDatabaseHas('customer_addresses', [
+            'id' => $first->json('data.id'),
+            'is_default' => false,
+        ]);
+        $this->assertDatabaseHas('customer_addresses', [
+            'id' => $second->json('data.id'),
+            'is_default' => true,
+        ]);
+
+        $this->withToken($token)->postJson('/api/store/v1/customer/addresses/'.$first->json('data.id').'/default')
+            ->assertOk()
+            ->assertJsonPath('data.is_default', true);
+
+        $this->withToken($token)->getJson('/api/store/v1/customer/addresses')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $first->json('data.id'));
+
+        $this->withToken($token)->deleteJson('/api/store/v1/customer/addresses/'.$second->json('data.id'))
+            ->assertOk();
+        $this->assertDatabaseMissing('customer_addresses', ['id' => $second->json('data.id')]);
+    }
+
+    public function test_customer_can_manage_wishlist(): void
+    {
+        $registration = $this->postJson('/api/store/v1/customer/register', [
+            'name' => 'Ama Mensah',
+            'email' => 'ama@example.com',
+            'phone' => '+233200000001',
+            'password' => 'a-safe-password-123',
+            'password_confirmation' => 'a-safe-password-123',
+        ])->assertCreated();
+        $token = $registration->json('data.token');
+        $product = Product::create([
+            'name' => 'Rice',
+            'sku' => 'RICE-001',
+            'slug' => 'rice',
+            'price' => '25.00',
+            'status' => 'publish',
+            'is_active' => true,
+            'is_web_visible' => true,
+        ]);
+
+        $this->withToken($token)->postJson('/api/store/v1/customer/wishlist', [
+            'product_id' => $product->id,
+        ])->assertCreated()->assertJsonPath('data.product_id', $product->id);
+
+        $this->withToken($token)->getJson('/api/store/v1/customer/wishlist')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.slug', 'rice');
+
+        $this->withToken($token)->deleteJson('/api/store/v1/customer/wishlist/'.$product->id)->assertOk();
+        $this->assertDatabaseCount('wishlists', 0);
+    }
+
+    public function test_storefront_can_request_back_in_stock_notification(): void
+    {
+        $product = Product::create([
+            'name' => 'Rice',
+            'sku' => 'RICE-001',
+            'slug' => 'rice',
+            'price' => '25.00',
+            'status' => 'publish',
+            'is_active' => true,
+            'is_web_visible' => true,
+        ]);
+
+        $this->postJson('/api/store/v1/stock-notifications', [
+            'product_id' => $product->id,
+            'email' => 'Ama@example.com',
+        ])->assertCreated()->assertJsonPath('data.message', 'We will email you when this product is back in stock.');
+
+        $this->assertDatabaseHas('stock_notifications', [
+            'product_id' => $product->id,
+            'email' => 'ama@example.com',
+            'status' => 'pending',
+        ]);
+    }
+
+    public function test_customer_can_manage_saved_payment_methods(): void
+    {
+        $registration = $this->postJson('/api/store/v1/customer/register', [
+            'name' => 'Ama Mensah',
+            'email' => 'ama@example.com',
+            'phone' => '+233200000001',
+            'password' => 'a-safe-password-123',
+            'password_confirmation' => 'a-safe-password-123',
+        ])->assertCreated();
+        $token = $registration->json('data.token');
+        $customer = Customer::query()->where('account_email', 'ama@example.com')->firstOrFail();
+        $method = CustomerPaymentMethod::create([
+            'customer_id' => $customer->id,
+            'provider' => 'paystack',
+            'provider_reference' => 'AUTH-test',
+            'brand' => 'visa',
+            'last4' => '1234',
+            'exp_month' => 12,
+            'exp_year' => 2030,
+            'is_default' => true,
+        ]);
+
+        $this->withToken($token)->getJson('/api/store/v1/customer/payment-methods')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.last4', '1234');
+
+        $this->withToken($token)->deleteJson('/api/store/v1/customer/payment-methods/'.$method->id)->assertOk();
+        $this->assertDatabaseMissing('customer_payment_methods', ['id' => $method->id]);
     }
 
     public function test_staff_tokens_cannot_read_customer_account_data(): void
@@ -222,6 +450,27 @@ class StorefrontCustomerAccountTest extends TestCase
         $this->assertNotSame($existing->id, $response->json('data.customer.id'));
         $this->assertNull($existing->fresh()->google_id);
         $this->assertNull(Customer::query()->where('google_id', 'google-sub-789')->firstOrFail()->account_email);
+    }
+
+    public function test_public_google_sign_in_config_returns_enabled_managed_client_id(): void
+    {
+        ProviderIntegration::create([
+            'code' => 'google-primary',
+            'name' => 'Google customer sign-in',
+            'category' => 'auth',
+            'driver' => 'google',
+            'credentials' => [
+                'client_id' => '527091857861-4c155furmer9bil0h62l5os79qb055hu.apps.googleusercontent.com',
+            ],
+            'is_enabled' => true,
+            'is_default' => true,
+            'connection_status' => 'not_tested',
+        ]);
+
+        $this->getJson('/api/store/v1/auth/google/config')
+            ->assertOk()
+            ->assertJsonPath('data.enabled', true)
+            ->assertJsonPath('data.client_id', '527091857861-4c155furmer9bil0h62l5os79qb055hu.apps.googleusercontent.com');
     }
 
     public function test_google_sign_in_rejects_an_unverified_credential(): void

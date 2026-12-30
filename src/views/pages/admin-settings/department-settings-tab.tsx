@@ -170,7 +170,7 @@ const DepartmentSettingsTab = () => {
 
   return (
     <>
-      <Card>
+      <Card data-tour='settings-departments'>
         <CardHeader className='flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between'>
           <div>
             <CardTitle>Departments</CardTitle>

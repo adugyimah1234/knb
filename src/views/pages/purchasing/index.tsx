@@ -6,6 +6,7 @@ import { Building2, Copy, Eye, FileText, Plus, RefreshCw, Search, Send, Truck, U
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
+import CurrencyAmount from '@/components/shared/currency-amount'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -95,8 +96,7 @@ const statusVariant = (status: PurchaseOrderStatus): 'default' | 'secondary' | '
   return 'outline'
 }
 
-const money = (value: string | number) =>
-  new Intl.NumberFormat('en-GH', { style: 'currency', currency: 'GHS' }).format(Number(value) || 0)
+const money = (value: string | number) => <CurrencyAmount amount={value} currency='GHS' />
 
 const PurchasingPage = () => {
   const router = useRouter()

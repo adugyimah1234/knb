@@ -327,7 +327,7 @@ const StaffSettingsTab = () => {
   return (
     <>
       <div className='flex flex-col gap-5'>
-        <Card>
+        <Card data-tour='settings-staff'>
           <CardHeader className='flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between'>
             <div>
               <CardTitle>Staff accounts</CardTitle>

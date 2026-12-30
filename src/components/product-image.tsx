@@ -10,6 +10,12 @@ type ProductImageProps = {
   iconClassName?: string
 }
 
+const withCacheBust = (url: string) => {
+  if (!url) return url
+  const marker = url.includes('?') ? '&' : '?'
+  return `${url}${marker}v=${encodeURIComponent(url.slice(url.lastIndexOf('/') + 1))}`
+}
+
 const ProductImage = ({ name, src, alt, className, iconClassName }: ProductImageProps) => (
   <div
     role='img'
@@ -28,7 +34,7 @@ const ProductImage = ({ name, src, alt, className, iconClassName }: ProductImage
     </span>
     {src && (
       <img
-        src={src}
+        src={withCacheBust(src)}
         alt={alt ?? ''}
         aria-hidden='true'
         loading='lazy'

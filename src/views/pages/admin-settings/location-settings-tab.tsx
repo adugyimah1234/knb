@@ -202,7 +202,7 @@ const LocationSettingsTab = () => {
 
   return (
     <>
-      <Card>
+      <Card data-tour='settings-locations'>
         <CardHeader className='flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between'>
           <div>
             <CardTitle>Stores & warehouses</CardTitle>

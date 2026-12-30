@@ -107,9 +107,16 @@ class StoreApiController extends Controller
         $data = $request->validate([
             'billing_address' => ['sometimes', 'array'],
             'shipping_address' => ['sometimes', 'array'],
+            'fulfillment_type' => ['sometimes', 'string', 'in:delivery,pickup'],
+            'requested_delivery_date' => ['sometimes', 'nullable', 'date', 'after_or_equal:today'],
         ]);
         $cart = $this->cartForRequest($request);
-        $cart->update(array_intersect_key($data, array_flip(['billing_address', 'shipping_address'])));
+        $cart->update(array_intersect_key($data, array_flip([
+            'billing_address',
+            'shipping_address',
+            'fulfillment_type',
+            'requested_delivery_date',
+        ])));
         return $this->cartResponse($cart->refresh());
     }
 
@@ -420,6 +427,7 @@ class StoreApiController extends Controller
     private function availableShippingRates(Cart $cart): \Illuminate\Support\Collection
     {
         $address = $cart->shipping_address ?? [];
+        $fulfillmentType = $cart->fulfillment_type ?? 'delivery';
         $country = strtoupper(trim((string) ($address['country'] ?? '')));
         $region = strtolower(trim((string) ($address['state'] ?? $address['region'] ?? '')));
         $postalCode = strtolower(trim((string) ($address['postcode'] ?? '')));
@@ -435,9 +443,10 @@ class StoreApiController extends Controller
             return collect();
         }
 
-        $matchingZoneIds = DeliveryZone::query()
-            ->where('is_active', true)
-            ->get()
+        $zoneQuery = DeliveryZone::query()->where('is_active', true);
+        $matchingZoneIds = $fulfillmentType === 'pickup'
+            ? $zoneQuery->pluck('id')
+            : $zoneQuery->get()
             ->filter(function (DeliveryZone $zone) use ($country, $region, $postalCode) {
                 $regions = collect($zone->regions ?? [])->map(fn ($value) => strtolower(trim((string) $value)));
                 $postcodes = collect($zone->postal_codes ?? [])->map(fn ($value) => strtolower(trim((string) $value)));
@@ -455,8 +464,9 @@ class StoreApiController extends Controller
             ->with(['method', 'zone'])
             ->whereIn('delivery_zone_id', $matchingZoneIds)
             ->get()
-            ->filter(function (DeliveryZoneRate $rate) use ($weight) {
+            ->filter(function (DeliveryZoneRate $rate) use ($weight, $fulfillmentType) {
                 return $rate->method?->is_active
+                    && $rate->method->fulfillment_type === $fulfillmentType
                     && $weight >= (float) $rate->minimum_weight
                     && ($rate->maximum_weight === null || $weight <= (float) $rate->maximum_weight);
             })
@@ -477,6 +487,8 @@ class StoreApiController extends Controller
                     'name' => $method->name,
                     'fee' => number_format($feeCents / 100, 2, '.', ''),
                     'estimated_days' => $method->estimated_days_min.'-'.$method->estimated_days_max,
+                    'fulfillment_type' => $method->fulfillment_type,
+                    'pickup_address' => $method->pickup_address,
                 ];
             })
             ->sortBy('fee')

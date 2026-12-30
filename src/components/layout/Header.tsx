@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation'
 
 // Component Imports
 import ModeToggle from '@/components/layout/ModeToggle'
+import CommunicationCenter from '@/components/shared/CommunicationCenter'
 import ProfileDropdown from '@/components/shared/ProfileDropdown'
 import {
   Breadcrumb,
@@ -51,6 +52,7 @@ const Header = () => {
           </Breadcrumb>
         </div>
         <div className='flex items-center gap-1.5'>
+          <CommunicationCenter />
           <ModeToggle />
           <ProfileDropdown />
         </div>

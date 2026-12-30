@@ -6,6 +6,7 @@ import { Archive, CirclePlus, Download, Ellipsis, Eye, Images, LoaderCircle, Mes
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
+import CurrencyAmount from '@/components/shared/currency-amount'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -83,7 +84,7 @@ const blankDraft = (location = ''): Draft => ({
   reorder: '0', expiry: '', opening: '0', location, taxes: [],
 })
 
-const money = (value: string | number) => new Intl.NumberFormat('en-GH', { style: 'currency', currency: 'GHS' }).format(Number(value) || 0)
+const money = (value: string | number) => <CurrencyAmount amount={value} currency='GHS' />
 
 const formatProductDate = (value?: string) => {
   if (!value) return '—'

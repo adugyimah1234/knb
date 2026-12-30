@@ -1,11 +1,16 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
 import { ArrowLeft, ArrowRight, BookOpenCheck, Check, CircleHelp, ListChecks, X } from 'lucide-react'
 import { usePathname, useRouter } from 'next/navigation'
 
 import { Button } from '@/components/ui/button'
+import {
+  getStoredUserSnapshot,
+  isAuthenticatedUser,
+  subscribeToAuthChanges,
+} from '@/lib/retail-api'
 
 type TourStep = {
   title: string
@@ -21,6 +26,8 @@ type PageGuide = {
   summary: string
   steps: TourStep[]
 }
+
+type StaffRole = 'admin' | 'manager' | 'cashier' | 'rider'
 
 type TargetRect = {
   top: number
@@ -141,31 +148,80 @@ const pageGuides: PageGuide[] = [
     pathname: '/settings',
     summary: 'Configure your store identity, receipts, locations, taxes, team access, integrations, and website connections.',
     steps: [
-      { title: 'Start with store identity', description: 'Set the business details and brand assets used throughout the app and on receipts.', pathname: '/settings', target: 'settings-general', activateTab: 'settings-tab-general' },
-      { title: 'Set up receipts', description: 'Choose what customer, cashier, tax, and payment details appear on receipts, then review the preview before saving.', pathname: '/settings', target: 'settings-receipt', activateTab: 'settings-tab-general' },
+      { title: 'Start with store identity', description: 'Set the business details used throughout the app, dashboard, and customer receipts.', pathname: '/settings', target: 'settings-general', activateTab: 'settings-tab-store' },
+      { title: 'Upload brand assets', description: 'Add your logo and favicon. The saved assets apply to the dashboard, receipts, and browser tab.', pathname: '/settings', target: 'settings-brand', activateTab: 'settings-tab-brand' },
+      { title: 'Set up receipts', description: 'Choose what customer, cashier, tax, and payment details appear on receipts, then review the preview before saving.', pathname: '/settings', target: 'settings-receipt', activateTab: 'settings-tab-receipt' },
+      { title: 'Choose a company theme', description: 'Select a restrained shadcn theme. It applies across buttons, links, charts, selected controls, and sidebar accents.', pathname: '/settings', target: 'settings-theme', activateTab: 'settings-tab-theme' },
       { title: 'Add store and warehouse locations', description: 'Maintain active locations and choose the primary location used for stock and purchasing workflows.', pathname: '/settings', target: 'settings-locations', activateTab: 'settings-tab-locations' },
-      { title: 'Configure tax and currency', description: 'Review store tax and currency settings before relying on product tax assignments, checkout totals, or reports.', pathname: '/settings', target: 'settings-finance', activateTab: 'settings-tab-finance' },
+      { title: 'Configure tax and currency', description: 'Review store tax and currency settings before relying on product tax assignments, checkout totals, or reports.', pathname: '/settings', target: 'settings-tax', activateTab: 'settings-tab-tax' },
+      { title: 'Configure delivery', description: 'Add a delivery method, address zone, and zone rate so checkout can show available shipping options.', pathname: '/settings', target: 'settings-delivery', activateTab: 'settings-tab-delivery' },
       { title: 'Organize your departments', description: 'Create departments to group employee profiles and keep workforce records organized.', pathname: '/settings', target: 'settings-departments', activateTab: 'settings-tab-departments' },
-      { title: 'Manage staff and access', description: 'Create staff profiles and assign roles that determine which store operations each person can perform.', pathname: '/settings', target: 'settings-staff', activateTab: 'settings-tab-staff' },
-      { title: 'Review roles and permissions', description: 'Assign roles and fine-tune permissions to control which pages and actions each staff member can access.', pathname: '/settings', target: 'settings-access', activateTab: 'settings-tab-access' },
-      { title: 'Configure payments and messaging', description: 'Set up payment and messaging providers here. Saved credentials stay protected; update a credential by replacing it.', pathname: '/settings', target: 'settings-integrations', activateTab: 'settings-tab-integrations' },
+      { title: 'Manage staff accounts', description: 'Create staff profiles and assign their primary role. Staff must be active before they can sign in.', pathname: '/settings', target: 'settings-staff', activateTab: 'settings-tab-staff' },
+      { title: 'Review roles and permissions', description: 'Assign roles and fine-tune permissions to control which pages and actions each staff member can access.', pathname: '/settings', target: 'settings-roles', activateTab: 'settings-tab-roles' },
+      { title: 'Configure payment providers', description: 'Set up Paystack, ExpressPay, or Hubtel Checkout. Save credentials, enable the provider, and mark one provider as default.', pathname: '/settings', target: 'settings-payments', activateTab: 'settings-tab-payments' },
+      { title: 'Configure email and SMS', description: 'Set up SMTP and Hubtel SMS credentials, enable the channels you use, and test delivery before relying on them.', pathname: '/settings', target: 'settings-messaging', activateTab: 'settings-tab-messaging' },
       { title: 'Set up AI tools', description: 'Configure the AI provider and models used by optional report assistance and product-image tools.', pathname: '/settings', target: 'settings-ai', activateTab: 'settings-tab-ai' },
-      { title: 'Review message templates', description: 'Customize the reusable notification content used for customer and operational messages.', pathname: '/settings', target: 'settings-notifications', activateTab: 'settings-tab-notifications' },
+      { title: 'Review message templates', description: 'Customize the reusable notification content used for customer and operational messages.', pathname: '/settings', target: 'settings-templates', activateTab: 'settings-tab-templates' },
       { title: 'Choose how customers shop online', description: 'Enable or pause RetailPro’s hosted storefront independently of POS and external website API access.', pathname: '/settings', target: 'settings-website', activateTab: 'settings-tab-website' },
       { title: 'Connect an existing website', description: 'Use a channel and a scoped API client for your own site. Keep API secrets on your server, never in public browser code.', pathname: '/settings', target: 'settings-api', activateTab: 'settings-tab-api' },
     ],
   },
 ]
 
-const fullTourSteps = pageGuides.flatMap(guide => guide.steps.slice(0, 1))
+const rolePageScopes: Record<StaffRole, string[]> = {
+  admin: pageGuides.map(guide => guide.pathname),
+  manager: pageGuides.map(guide => guide.pathname),
+  cashier: ['/dashboard/orders', '/pos', '/sales', '/reports', '/catalog', '/inventory', '/customers', '/workforce'],
+  rider: ['/dashboard/orders', '/sales', '/workforce'],
+}
 
-const getPageGuide = (pathname: string) =>
-  pageGuides.find(guide => pathname === guide.pathname || pathname.startsWith(`${guide.pathname}/`))
+const roleGuidance: Record<StaffRole, string> = {
+  admin: 'As administrator, you can configure the whole system, manage staff and permissions, review financials, and support every team.',
+  manager: 'As manager, you can supervise store operations, staff, stock, sales, reports, and approvals within your assigned permissions.',
+  cashier: 'As cashier, focus on accurate checkout, customer details, payments, shifts, and the sales records you are authorized to view.',
+  rider: 'As delivery rider, focus on assigned deliveries, delivery status updates, and the sales information required for fulfilment.',
+}
+
+const getRole = (role?: string): StaffRole => {
+  return role === 'admin' || role === 'manager' || role === 'cashier' || role === 'rider'
+    ? role
+    : 'cashier'
+}
+
+const getPageGuide = (pathname: string, role: StaffRole) =>
+  pageGuides.find(guide =>
+    rolePageScopes[role].includes(guide.pathname)
+    && (pathname === guide.pathname || pathname.startsWith(`${guide.pathname}/`))
+  )
+
+const getFullTourSteps = (role: StaffRole) =>
+  pageGuides
+    .filter(guide => rolePageScopes[role].includes(guide.pathname))
+    .flatMap(guide => guide.steps.slice(0, 1))
 
 const RetailTourGuide = () => {
   const pathname = usePathname()
   const router = useRouter()
-  const currentGuide = getPageGuide(pathname)
+
+  const userSnapshot = useSyncExternalStore(
+    subscribeToAuthChanges,
+    getStoredUserSnapshot,
+    () => ''
+  )
+
+  const role = useMemo(() => {
+    try {
+      const value: unknown = JSON.parse(userSnapshot)
+
+      return getRole(isAuthenticatedUser(value) ? value.role : undefined)
+    } catch {
+      return getRole()
+    }
+  }, [userSnapshot])
+
+  const currentGuide = getPageGuide(pathname, role)
+  const fullTourSteps = useMemo(() => getFullTourSteps(role), [role])
+
   const [menuOpen, setMenuOpen] = useState(false)
   const [tourActive, setTourActive] = useState(false)
   const [activeSteps, setActiveSteps] = useState<TourStep[]>([])
@@ -324,6 +380,9 @@ const RetailTourGuide = () => {
                   <p className='text-sm font-semibold'>{currentGuide ? `Help for ${currentGuide.label}` : 'Guided help'}</p>
                   <p className='mt-1 text-xs leading-5 text-muted-foreground'>
                     {currentGuide?.summary ?? 'Choose a RetailPro page to see its workflow guide, or take the full product tour.'}
+                  </p>
+                  <p className='mt-2 rounded-lg bg-muted/60 px-3 py-2 text-xs leading-5 text-muted-foreground'>
+                    {roleGuidance[role]}
                   </p>
                 </div>
               </div>

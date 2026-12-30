@@ -12,6 +12,7 @@ import {
   useReactTable
 } from '@tanstack/react-table'
 
+import CurrencyAmount from '@/components/shared/currency-amount'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
@@ -65,12 +66,11 @@ export const columns: ColumnDef<Payment>[] = [
     cell: ({ row }) => {
       const amount = parseFloat(row.getValue('amount'))
 
-      const formatted = new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: 'USD'
-      }).format(amount)
-
-      return <div className='text-right font-medium'>{formatted}</div>
+      return (
+        <div className='text-right font-medium'>
+          <CurrencyAmount amount={amount} currency='USD' locale='en-US' />
+        </div>
+      )
     }
   }
 ]

@@ -6,6 +6,7 @@ import { Award, Gift, History, LoaderCircle, Pencil, Plus, RefreshCw, Search, Us
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
+import CurrencyAmount from '@/components/shared/currency-amount'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -54,11 +55,7 @@ const points = (value: string | number) => Number(value || 0).toLocaleString('en
 const transactionList = (value: CustomerLoyaltyData['transactions']) => (Array.isArray(value) ? [] : value.data)
 
 const money = (amount: string, currency: string) => {
-  try {
-    return new Intl.NumberFormat('en-GH', { style: 'currency', currency }).format(Number(amount) || 0)
-  } catch {
-    return `${currency} ${Number(amount || 0).toFixed(2)}`
-  }
+  return <CurrencyAmount amount={amount} currency={currency} />
 }
 
 const getErrorMessage = (error: unknown) =>

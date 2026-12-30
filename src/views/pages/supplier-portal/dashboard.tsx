@@ -7,6 +7,7 @@ import { Building2, Check, ClipboardList, Clock3, LogOut, PackageCheck, RefreshC
 import { toast } from 'sonner'
 
 import ProductImage from '@/components/product-image'
+import CurrencyAmount from '@/components/shared/currency-amount'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -52,8 +53,7 @@ const orderStatusLabels: Record<SupplierPortalOrder['status'], string> = {
   cancelled: 'Cancelled',
 }
 
-const currency = (value: string | number, code: string) =>
-  new Intl.NumberFormat('en-GH', { style: 'currency', currency: code }).format(Number(value) || 0)
+const currency = (value: string | number, code: string) => <CurrencyAmount amount={value} currency={code} />
 
 const SupplierPortalDashboard = () => {
   const router = useRouter()
