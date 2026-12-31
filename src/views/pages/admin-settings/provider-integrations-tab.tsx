@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/shared/password-input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -990,10 +991,10 @@ function CredentialInput({
         </div>
       ) : (
         <div className='flex flex-col gap-2'>
-          <Input
+          <PasswordInput
             id={inputId}
-            type='password'
             autoComplete='new-password'
+            visibilityLabel={label}
             value={value}
             required={required}
             placeholder='Enter credential'

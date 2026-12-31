@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/shared/password-input'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   createProviderIntegration,
@@ -142,10 +143,10 @@ const AiToolsTab = () => {
                 </div>
               ) : (
                 <div className='flex flex-col gap-2'>
-                  <Input
+                  <PasswordInput
                     id='gemini-api-key'
-                    type='password'
                     autoComplete='new-password'
+                    visibilityLabel='Gemini API key'
                     value={apiKey}
                     onChange={event => setApiKey(event.target.value)}
                     placeholder='Paste API key'

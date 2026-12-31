@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/dialog'
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSet, FieldLegend } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/shared/password-input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
@@ -534,10 +535,10 @@ const StaffSettingsTab = () => {
                   <FieldLabel htmlFor='staff-password'>
                     {editingStaff ? 'Set a new password (optional)' : 'Initial password'}
                   </FieldLabel>
-                  <Input
+                  <PasswordInput
                     id='staff-password'
-                    type='password'
                     autoComplete='new-password'
+                    visibilityLabel={editingStaff ? 'new staff password' : 'initial staff password'}
                     minLength={12}
                     required={!editingStaff}
                     value={draft.password}

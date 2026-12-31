@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/shared/password-input'
 import { supplierPortalLogin } from '@/lib/supplier-portal-api'
 
 const SupplierPortalLogin = () => {
@@ -51,7 +52,13 @@ const SupplierPortalLogin = () => {
               </Field>
               <Field>
                 <FieldLabel htmlFor='supplier-password'>Password</FieldLabel>
-                <Input id='supplier-password' name='password' type='password' autoComplete='current-password' required />
+                <PasswordInput
+                  id='supplier-password'
+                  name='password'
+                  autoComplete='current-password'
+                  required
+                  visibilityLabel='supplier password'
+                />
               </Field>
               {error && <Alert variant='destructive'><AlertDescription>{error}</AlertDescription></Alert>}
               <Button type='submit' className='w-full' disabled={busy}>

@@ -9,10 +9,10 @@ import type { AppUser } from '@/types/apps/user-types'
 // Component Imports
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { DataTable } from '@/components/shared/data-table-shell'
+import { PasswordInput } from '@/components/shared/password-input'
 
 export interface SecurityTabProps {
   user: AppUser
@@ -32,16 +32,16 @@ export function SecurityTab({ user }: SecurityTabProps) {
           <div className='grid gap-4 md:grid-cols-2'>
             <div className='space-y-2'>
               <Label htmlFor='current-password'>Current Password</Label>
-              <Input id='current-password' type='password' placeholder='············' />
+              <PasswordInput id='current-password' visibilityLabel='current password' />
             </div>
             <div className='space-y-2'>
               <Label htmlFor='new-password'>New Password</Label>
-              <Input id='new-password' type='password' placeholder='············' />
+              <PasswordInput id='new-password' visibilityLabel='new password' />
             </div>
           </div>
           <div className='space-y-2 md:max-w-md'>
             <Label htmlFor='confirm-password'>Confirm New Password</Label>
-            <Input id='confirm-password' type='password' placeholder='············' />
+            <PasswordInput id='confirm-password' visibilityLabel='password confirmation' />
           </div>
           <ul className='text-muted-foreground list-inside list-disc space-y-1 text-sm'>
             <li>Minimum 8 characters long — the more, the better</li>

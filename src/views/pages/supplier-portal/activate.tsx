@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/shared/password-input'
 import { activateSupplierPortalAccount } from '@/lib/supplier-portal-api'
 
 const ActivationForm = () => {
@@ -65,11 +66,25 @@ const ActivationForm = () => {
                 </Field>
                 <Field>
                   <FieldLabel htmlFor='supplier-new-password'>Create password</FieldLabel>
-                  <Input id='supplier-new-password' name='password' type='password' autoComplete='new-password' minLength={12} required />
+                  <PasswordInput
+                    id='supplier-new-password'
+                    name='password'
+                    autoComplete='new-password'
+                    minLength={12}
+                    required
+                    visibilityLabel='new password'
+                  />
                 </Field>
                 <Field>
                   <FieldLabel htmlFor='supplier-confirm-password'>Confirm password</FieldLabel>
-                  <Input id='supplier-confirm-password' name='password_confirmation' type='password' autoComplete='new-password' minLength={12} required />
+                  <PasswordInput
+                    id='supplier-confirm-password'
+                    name='password_confirmation'
+                    autoComplete='new-password'
+                    minLength={12}
+                    required
+                    visibilityLabel='password confirmation'
+                  />
                   <p className='text-xs text-muted-foreground'>Use at least 12 characters.</p>
                 </Field>
                 {error && <Alert variant='destructive'><AlertDescription>{error}</AlertDescription></Alert>}
