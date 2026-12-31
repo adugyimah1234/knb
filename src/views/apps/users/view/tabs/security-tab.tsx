@@ -12,7 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataTable } from '@/components/shared/data-table-shell'
 
 export interface SecurityTabProps {
   user: AppUser
@@ -77,40 +77,30 @@ export function SecurityTab({ user }: SecurityTabProps) {
         <CardHeader className='border-b px-6 py-4'>
           <CardTitle className='text-base'>Recent Devices</CardTitle>
         </CardHeader>
-        <Table>
-          <TableHeader>
-            <TableRow className='hover:bg-transparent'>
-              <TableHead className='text-muted-foreground pl-6'>Browser</TableHead>
-              <TableHead className='text-muted-foreground'>Device</TableHead>
-              <TableHead className='text-muted-foreground'>Location</TableHead>
-              <TableHead className='text-muted-foreground pr-6 text-right'>Recent Activity</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {recentDevices.length === 0 ? (
-              <TableRow className='hover:bg-transparent'>
-                <TableCell colSpan={4} className='text-muted-foreground py-8 text-center text-sm'>
-                  No recent devices found.
-                </TableCell>
-              </TableRow>
-            ) : (
-              recentDevices.map(device => (
-                <TableRow key={device.id}>
-                  <TableCell className='pl-6 font-medium'>{device.browser}</TableCell>
-                  <TableCell className='text-muted-foreground'>{device.device}</TableCell>
-                  <TableCell className='text-muted-foreground'>{device.location}</TableCell>
-                  <TableCell className='pr-6 text-right'>
-                    {device.isCurrentDevice ? (
-                      <span className='text-primary text-sm font-medium'>{device.lastActive}</span>
-                    ) : (
-                      <span className='text-muted-foreground text-sm'>{device.lastActive}</span>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+        <CardContent className='p-0'>
+          <DataTable
+            data={recentDevices}
+            columns={[
+              { accessorKey: 'browser', header: 'Browser' },
+              { accessorKey: 'device', header: 'Device' },
+              { accessorKey: 'location', header: 'Location' },
+              {
+                accessorKey: 'lastActive',
+                header: 'Recent Activity',
+                cell: ({ row }) => (
+                  <span className={row.original.isCurrentDevice ? 'text-sm font-medium text-primary' : 'text-sm text-muted-foreground'}>
+                    {row.original.lastActive}
+                  </span>
+                )
+              }
+            ]}
+            tableOptions={{ getRowId: device => String(device.id) }}
+            enableRowSelection={false}
+            emptyState='No recent devices found.'
+            getHeaderCellProps={header => ({ className: header.column.id === 'lastActive' ? 'text-right' : undefined })}
+            getBodyCellProps={cell => ({ className: cell.column.id === 'lastActive' ? 'text-right' : undefined })}
+          />
+        </CardContent>
       </Card>
     </div>
   )

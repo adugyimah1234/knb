@@ -1,7 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 
+import type { ColumnDef } from '@tanstack/react-table'
+import { getCoreRowModel, getPaginationRowModel, useReactTable } from '@tanstack/react-table'
 import { LoaderCircle, Plus, Truck } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -9,6 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import {
   Dialog,
   DialogContent,
@@ -22,14 +25,6 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import {
   createDeliveryMethod,
   createDeliveryZone,
@@ -71,6 +66,15 @@ type RateDraft = {
   minimumWeight: string
   maximumWeight: string
   fee: string
+}
+
+type ZoneRateRow = {
+  id: number
+  zoneName: string
+  methodName: string
+  fee: string
+  minimumWeight: string
+  maximumWeight: string | null
 }
 
 const blankMethod = (): MethodDraft => ({
@@ -123,6 +127,55 @@ const DeliverySettingsTab = () => {
   const [isSaving, setIsSaving] = useState(false)
   const [isSettingUp, setIsSettingUp] = useState(false)
 
+  const zoneRates = useMemo<ZoneRateRow[]>(
+    () => zones.flatMap(zone => (zone.rates ?? []).map(rate => ({
+      id: rate.id,
+      zoneName: zone.name,
+      methodName: rate.method?.name ?? methods.find(method => method.id === rate.delivery_method_id)?.name ?? 'Method',
+      fee: rate.fee,
+      minimumWeight: rate.minimum_weight,
+      maximumWeight: rate.maximum_weight
+    }))),
+    [methods, zones]
+  )
+
+  const methodColumns = useMemo<ColumnDef<DeliveryMethodRecord>[]>(
+    () => [
+      { accessorKey: 'name', header: 'Method', enableSorting: false, cell: ({ row }) => <div><p className='font-medium'>{row.original.name}</p><p className='text-xs text-muted-foreground'>{row.original.code}</p></div> },
+      { accessorKey: 'base_fee', header: 'Base fee', enableSorting: false, cell: ({ row }) => `GHS ${row.original.base_fee}` },
+      { id: 'estimated_time', header: 'Estimated time', enableSorting: false, cell: ({ row }) => `${row.original.estimated_days_min}-${row.original.estimated_days_max} days` },
+      { accessorKey: 'is_active', header: 'Status', enableSorting: false, cell: ({ row }) => <Badge variant={row.original.is_active ? 'default' : 'outline'}>{row.original.is_active ? 'Active' : 'Inactive'}</Badge> }
+    ],
+    []
+  )
+
+  const zoneColumns = useMemo<ColumnDef<DeliveryZoneRecord>[]>(
+    () => [
+      { accessorKey: 'name', header: 'Zone', enableSorting: false, cell: ({ row }) => <div><p className='font-medium'>{row.original.name}</p><p className='text-xs text-muted-foreground'>{row.original.code ?? 'No code'}</p></div> },
+      { id: 'coverage', header: 'Coverage', enableSorting: false, cell: ({ row }) => row.original.regions.length || row.original.postal_codes.length ? [...row.original.regions, ...row.original.postal_codes].join(', ') : 'All addresses' },
+      { id: 'rates', header: 'Rates', enableSorting: false, cell: ({ row }) => row.original.rates?.length ?? 0 },
+      { accessorKey: 'is_active', header: 'Status', enableSorting: false, cell: ({ row }) => <Badge variant={row.original.is_active ? 'default' : 'outline'}>{row.original.is_active ? 'Active' : 'Inactive'}</Badge> }
+    ],
+    []
+  )
+
+  const rateColumns = useMemo<ColumnDef<ZoneRateRow>[]>(
+    () => [
+      { accessorKey: 'zoneName', header: 'Zone', enableSorting: false },
+      { accessorKey: 'methodName', header: 'Method', enableSorting: false },
+      { accessorKey: 'fee', header: 'Fee', enableSorting: false, cell: ({ row }) => `GHS ${row.original.fee}` },
+      { id: 'weight', header: 'Weight range', enableSorting: false, cell: ({ row }) => `${row.original.minimumWeight}-${row.original.maximumWeight ?? 'unlimited'} kg` }
+    ],
+    []
+  )
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const methodTable = useReactTable({ data: methods, columns: methodColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: row => String(row.id) })
+
+  const zoneTable = useReactTable({ data: zones, columns: zoneColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: row => String(row.id) })
+
+  const rateTable = useReactTable({ data: zoneRates, columns: rateColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: row => String(row.id) })
+
   const loadData = useCallback(async () => {
     try {
       const [methodResponse, zoneResponse] = await Promise.all([getDeliveryMethods(), getDeliveryZones()])
@@ -139,7 +192,7 @@ const DeliverySettingsTab = () => {
 
   useEffect(() => {
     // Load delivery configuration after mount; API responses update the settings tables.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     void loadData()
   }, [loadData])
 
@@ -334,33 +387,11 @@ const DeliverySettingsTab = () => {
             <Button onClick={() => openDialog('method')}><Plus data-icon='inline-start' /> Add method</Button>
           </CardHeader>
           <CardContent>
-            {methods.length === 0 ? (
-              <p className='text-sm text-muted-foreground'>No delivery methods have been configured.</p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Method</TableHead>
-                    <TableHead>Base fee</TableHead>
-                    <TableHead>Estimated time</TableHead>
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {methods.map(method => (
-                    <TableRow key={method.id}>
-                      <TableCell>
-                        <p className='font-medium'>{method.name}</p>
-                        <p className='text-xs text-muted-foreground'>{method.code}</p>
-                      </TableCell>
-                      <TableCell>GHS {method.base_fee}</TableCell>
-                      <TableCell>{method.estimated_days_min}-{method.estimated_days_max} days</TableCell>
-                      <TableCell><Badge variant={method.is_active ? 'default' : 'outline'}>{method.is_active ? 'Active' : 'Inactive'}</Badge></TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
+            <DataTableShell
+              table={methodTable}
+              rowCount={methods.length}
+              emptyState='No delivery methods have been configured.'
+            />
           </CardContent>
         </Card>
 
@@ -373,37 +404,11 @@ const DeliverySettingsTab = () => {
             <Button onClick={() => openDialog('zone')}><Plus data-icon='inline-start' /> Add zone</Button>
           </CardHeader>
           <CardContent>
-            {zones.length === 0 ? (
-              <p className='text-sm text-muted-foreground'>No delivery zones have been configured.</p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Zone</TableHead>
-                    <TableHead>Coverage</TableHead>
-                    <TableHead>Rates</TableHead>
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {zones.map(zone => (
-                    <TableRow key={zone.id}>
-                      <TableCell>
-                        <p className='font-medium'>{zone.name}</p>
-                        <p className='text-xs text-muted-foreground'>{zone.code ?? 'No code'}</p>
-                      </TableCell>
-                      <TableCell>
-                        {zone.regions.length || zone.postal_codes.length
-                          ? [...zone.regions, ...zone.postal_codes].join(', ')
-                          : 'All addresses'}
-                      </TableCell>
-                      <TableCell>{zone.rates?.length ?? 0}</TableCell>
-                      <TableCell><Badge variant={zone.is_active ? 'default' : 'outline'}>{zone.is_active ? 'Active' : 'Inactive'}</Badge></TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
+            <DataTableShell
+              table={zoneTable}
+              rowCount={zones.length}
+              emptyState='No delivery zones have been configured.'
+            />
           </CardContent>
         </Card>
 
@@ -418,32 +423,11 @@ const DeliverySettingsTab = () => {
             </Button>
           </CardHeader>
           <CardContent>
-            {!zones.some(zone => (zone.rates?.length ?? 0) > 0) ? (
-              <p className='text-sm text-muted-foreground'>No zone rates have been configured.</p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Zone</TableHead>
-                    <TableHead>Method</TableHead>
-                    <TableHead>Fee</TableHead>
-                    <TableHead>Weight range</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {zones.flatMap(zone =>
-                    (zone.rates ?? []).map(rate => (
-                      <TableRow key={rate.id}>
-                        <TableCell>{zone.name}</TableCell>
-                        <TableCell>{rate.method?.name ?? methods.find(method => method.id === rate.delivery_method_id)?.name ?? 'Method'}</TableCell>
-                        <TableCell>GHS {rate.fee}</TableCell>
-                        <TableCell>{rate.minimum_weight}-{rate.maximum_weight ?? 'unlimited'} kg</TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            )}
+            <DataTableShell
+              table={rateTable}
+              rowCount={zoneRates.length}
+              emptyState='No zone rates have been configured.'
+            />
           </CardContent>
         </Card>
       </div>

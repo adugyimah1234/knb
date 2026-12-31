@@ -19,7 +19,7 @@ import {
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataTable } from '@/components/shared/data-table-shell'
 import {
   approveFixedAsset,
   approveSupplierDebitNote,
@@ -514,39 +514,36 @@ const AccountingOperationsPanel = ({ accounts, onAuthError, onRefresh }: Props) 
               </Field>
             </FieldGroup>
             {receiptLines.length > 0 && (
-              <div className='overflow-x-auto'>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Received item</TableHead>
-                      <TableHead>Received quantity</TableHead>
-                      <TableHead>Bill quantity</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {receiptLines.map(line => (
-                      <TableRow key={line.id}>
-                        <TableCell>{line.product}</TableCell>
-                        <TableCell>{line.quantity}</TableCell>
-                        <TableCell>
-                          <Input
-                            aria-label={`Quantity to bill for ${line.product}`}
-                            type='number'
-                            min='0.001'
-                            max={line.quantity}
-                            step='0.001'
-                            value={line.quantityToBill}
-                            onChange={event =>
-                              setReceiptLines(current =>
-                                current.map(item => (item.id === line.id ? { ...item, quantityToBill: event.target.value } : item))
-                              )
-                            }
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+              <div>
+                <DataTable
+                  data={receiptLines}
+                  columns={[
+                    { accessorKey: 'product', header: 'Received item' },
+                    { accessorKey: 'quantity', header: 'Received quantity' },
+                    {
+                      accessorKey: 'quantityToBill',
+                      header: 'Bill quantity',
+                      cell: ({ row }) => (
+                        <Input
+                          aria-label={`Quantity to bill for ${row.original.product}`}
+                          type='number'
+                          min='0.001'
+                          max={row.original.quantity}
+                          step='0.001'
+                          value={row.original.quantityToBill}
+                          onChange={event =>
+                            setReceiptLines(current =>
+                              current.map(item => (item.id === row.original.id ? { ...item, quantityToBill: event.target.value } : item))
+                            )
+                          }
+                        />
+                      )
+                    }
+                  ]}
+                  tableOptions={{ getRowId: line => String(line.id) }}
+                  enableRowSelection={false}
+                  emptyState='No received items.'
+                />
                 <p className='text-muted-foreground mt-2 text-xs'>The API rejects quantities already billed on another non-void invoice.</p>
               </div>
             )}
@@ -624,31 +621,40 @@ const AccountingOperationsPanel = ({ accounts, onAuthError, onRefresh }: Props) 
             </div>
           )}
 
-          <div className='overflow-x-auto'>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Bill</TableHead>
-                  <TableHead>Supplier</TableHead>
-                  <TableHead>Due</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className='text-right'>Outstanding</TableHead>
-                  <TableHead>Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {bills.map(bill => (
-                  <TableRow key={bill.id}>
-                    <TableCell>
-                      <p className='font-medium'>{bill.bill_number}</p>
-                      <p className='text-muted-foreground text-xs'>Invoice {bill.supplier_invoice_number}</p>
-                    </TableCell>
-                    <TableCell>{bill.supplier?.name ?? `Supplier ${bill.supplier_id}`}</TableCell>
-                    <TableCell>{bill.due_date.slice(0, 10)}</TableCell>
-                    <TableCell><Badge variant={bill.status === 'draft' ? 'outline' : bill.status === 'paid' || bill.status === 'settled' ? 'secondary' : 'default'}>{bill.status}</Badge></TableCell>
-                    <TableCell className='text-right font-mono tabular-nums'>{bill.currency_code} {amount(bill.amount_due)}</TableCell>
-                    <TableCell>
-                      <div className='flex flex-col items-start gap-2'>
+          <DataTable
+            data={bills}
+            columns={[
+              {
+                accessorKey: 'bill_number',
+                header: 'Bill',
+                cell: ({ row }) => (
+                  <div>
+                    <p className='font-medium'>{row.original.bill_number}</p>
+                    <p className='text-muted-foreground text-xs'>Invoice {row.original.supplier_invoice_number}</p>
+                  </div>
+                )
+              },
+              { id: 'supplier', header: 'Supplier', accessorFn: bill => bill.supplier?.name ?? `Supplier ${bill.supplier_id}` },
+              { accessorKey: 'due_date', header: 'Due', cell: ({ row }) => row.original.due_date.slice(0, 10) },
+              {
+                accessorKey: 'status',
+                header: 'Status',
+                cell: ({ row }) => <Badge variant={row.original.status === 'draft' ? 'outline' : row.original.status === 'paid' || row.original.status === 'settled' ? 'secondary' : 'default'}>{row.original.status}</Badge>
+              },
+              {
+                accessorKey: 'amount_due',
+                header: 'Outstanding',
+                cell: ({ row }) => <span className='font-mono tabular-nums'>{row.original.currency_code} {amount(row.original.amount_due)}</span>
+              },
+              {
+                id: 'actions',
+                header: 'Action',
+                enableHiding: false,
+                cell: ({ row }) => {
+                  const bill = row.original
+
+                  return (
+                    <div className='flex min-w-44 flex-col items-start gap-2'>
                       {bill.status === 'draft' ? (
                         <Button size='sm' variant='outline' onClick={() => void approveBill(bill)} disabled={saving}>Approve</Button>
                       ) : ['approved', 'partially_paid'].includes(bill.status) ? (
@@ -675,16 +681,19 @@ const AccountingOperationsPanel = ({ accounts, onAuthError, onRefresh }: Props) 
                           )}
                         </div>
                       ))}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {!bills.length && (
-                  <TableRow><TableCell colSpan={6} className='text-muted-foreground h-16 text-center'>{loading ? 'Loading supplier bills…' : 'No supplier bills recorded yet.'}</TableCell></TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                    </div>
+                  )
+                }
+              }
+            ]}
+            tableOptions={{ getRowId: bill => String(bill.id) }}
+            loading={loading}
+            enableRowSelection={false}
+            emptyState='No supplier bills recorded yet.'
+            tableClassName='min-w-[840px]'
+            getHeaderCellProps={header => ({ className: header.column.id === 'amount_due' ? 'text-right' : undefined })}
+            getBodyCellProps={cell => ({ className: cell.column.id === 'amount_due' ? 'text-right' : undefined })}
+          />
         </CardContent>
       </Card>
 
@@ -748,55 +757,73 @@ const AccountingOperationsPanel = ({ accounts, onAuthError, onRefresh }: Props) 
             </Field>
             <Button onClick={() => void submitDepreciation()} disabled={saving || !depreciationDateIsMonthEnd}>Post depreciation</Button>
           </FieldGroup>
-          <div className='overflow-x-auto'>
-            <Table>
-              <TableHeader><TableRow><TableHead>Asset</TableHead><TableHead>Acquired</TableHead><TableHead>Cost</TableHead><TableHead>Accumulated depreciation</TableHead><TableHead>Status</TableHead><TableHead>Action</TableHead></TableRow></TableHeader>
-              <TableBody>
-                {assets.map(asset => (
-                  <TableRow key={asset.id}>
-                    <TableCell><p className='font-medium'>{asset.name}</p><p className='text-muted-foreground font-mono text-xs'>{asset.asset_number}</p></TableCell>
-                    <TableCell>{asset.acquisition_date.slice(0, 10)}</TableCell>
-                    <TableCell className='font-mono tabular-nums'>{asset.currency_code} {amount(asset.cost)}</TableCell>
-                    <TableCell className='font-mono tabular-nums'>{amount(asset.accumulated_depreciation)}</TableCell>
-                    <TableCell><Badge variant={asset.status === 'active' ? 'default' : asset.status === 'disposed' ? 'secondary' : 'outline'}>{asset.status}</Badge></TableCell>
-                    <TableCell>
-                      {asset.status === 'draft' ? (
-                        <Button size='sm' variant='outline' onClick={() => void approveAsset(asset)} disabled={saving}>Approve</Button>
-                      ) : asset.status === 'active' ? (
-                        <Button
-                          size='sm'
-                          variant='outline'
-                          onClick={() => {
-                            setDisposalAsset(asset)
-                            setDisposalDraft({
-                              disposedOn: today,
-                              proceeds: '0.00',
-                              proceedsAccountId: '',
-                              gainAccountId: '',
-                              lossAccountId: ''
-                            })
-                          }}
-                          disabled={saving}
-                        >
-                          Dispose
-                        </Button>
-                      ) : '—'}
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {!assets.length && <TableRow><TableCell colSpan={6} className='text-muted-foreground h-16 text-center'>{loading ? 'Loading assets…' : 'No fixed assets registered yet.'}</TableCell></TableRow>}
-              </TableBody>
-            </Table>
-          </div>
-          <div className='overflow-x-auto'>
-            <Table>
-              <TableHeader><TableRow><TableHead>Depreciation period</TableHead><TableHead>Status</TableHead><TableHead>Journal</TableHead><TableHead className='text-right'>Assets</TableHead></TableRow></TableHeader>
-              <TableBody>
-                {depreciationRuns.map(run => <TableRow key={run.id}><TableCell>{run.period_end.slice(0, 10)}</TableCell><TableCell><Badge variant='secondary'>{run.status}</Badge></TableCell><TableCell className='font-mono text-xs'>{run.journal_entry?.entry_number ?? '—'}</TableCell><TableCell className='text-right'>{run.items_count}</TableCell></TableRow>)}
-                {!depreciationRuns.length && <TableRow><TableCell colSpan={4} className='text-muted-foreground h-14 text-center'>{loading ? 'Loading depreciation history…' : 'No depreciation runs yet.'}</TableCell></TableRow>}
-              </TableBody>
-            </Table>
-          </div>
+          <DataTable
+            data={assets}
+            columns={[
+              {
+                accessorKey: 'name',
+                header: 'Asset',
+                cell: ({ row }) => (
+                  <div>
+                    <p className='font-medium'>{row.original.name}</p>
+                    <p className='font-mono text-xs text-muted-foreground'>{row.original.asset_number}</p>
+                  </div>
+                )
+              },
+              { accessorKey: 'acquisition_date', header: 'Acquired', cell: ({ row }) => row.original.acquisition_date.slice(0, 10) },
+              { accessorKey: 'cost', header: 'Cost', cell: ({ row }) => <span className='font-mono tabular-nums'>{row.original.currency_code} {amount(row.original.cost)}</span> },
+              { accessorKey: 'accumulated_depreciation', header: 'Accumulated depreciation', cell: ({ row }) => <span className='font-mono tabular-nums'>{amount(row.original.accumulated_depreciation)}</span> },
+              { accessorKey: 'status', header: 'Status', cell: ({ row }) => <Badge variant={row.original.status === 'active' ? 'default' : row.original.status === 'disposed' ? 'secondary' : 'outline'}>{row.original.status}</Badge> },
+              {
+                id: 'actions',
+                header: 'Action',
+                enableHiding: false,
+                cell: ({ row }) => row.original.status === 'draft' ? (
+                  <Button size='sm' variant='outline' onClick={() => void approveAsset(row.original)} disabled={saving}>Approve</Button>
+                ) : row.original.status === 'active' ? (
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    onClick={() => {
+                      setDisposalAsset(row.original)
+                      setDisposalDraft({
+                        disposedOn: today,
+                        proceeds: '0.00',
+                        proceedsAccountId: '',
+                        gainAccountId: '',
+                        lossAccountId: ''
+                      })
+                    }}
+                    disabled={saving}
+                  >
+                    Dispose
+                  </Button>
+                ) : '—'
+              }
+            ]}
+            tableOptions={{ getRowId: asset => String(asset.id) }}
+            loading={loading}
+            enableRowSelection={false}
+            emptyState='No fixed assets registered yet.'
+            tableClassName='min-w-[760px]'
+            getHeaderCellProps={header => ({ className: ['cost', 'accumulated_depreciation'].includes(header.column.id) ? 'text-right' : undefined })}
+            getBodyCellProps={cell => ({ className: ['cost', 'accumulated_depreciation'].includes(cell.column.id) ? 'text-right' : undefined })}
+          />
+          <DataTable
+            data={depreciationRuns}
+            columns={[
+              { accessorKey: 'period_end', header: 'Depreciation period', cell: ({ row }) => row.original.period_end.slice(0, 10) },
+              { accessorKey: 'status', header: 'Status', cell: ({ row }) => <Badge variant='secondary'>{row.original.status}</Badge> },
+              { id: 'journal', header: 'Journal', accessorFn: run => run.journal_entry?.entry_number ?? '—' },
+              { accessorKey: 'items_count', header: 'Assets' }
+            ]}
+            tableOptions={{ getRowId: run => String(run.id) }}
+            loading={loading}
+            enableRowSelection={false}
+            emptyState='No depreciation runs yet.'
+            getHeaderCellProps={header => ({ className: header.column.id === 'items_count' ? 'text-right' : undefined })}
+            getBodyCellProps={cell => ({ className: cell.column.id === 'items_count' ? 'text-right' : undefined })}
+          />
         </CardContent>
       </Card>
 

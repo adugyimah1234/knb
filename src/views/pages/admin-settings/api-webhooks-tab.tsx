@@ -1,7 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 
+import type { ColumnDef } from '@tanstack/react-table'
+import { getCoreRowModel, getPaginationRowModel, useReactTable } from '@tanstack/react-table'
 import { Copy, KeyRound, LoaderCircle, Plus, RefreshCw, RotateCw, Webhook } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -9,12 +11,13 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import {
   createChannelClient,
   createChannelWebhook,
@@ -126,11 +129,11 @@ const ApiWebhooksTab = () => {
   }, [])
 
   // Load channels and locations from the backend when this settings tab mounts.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
+
   useEffect(() => { void loadChannels() }, [loadChannels])
   useEffect(() => {
     // Load the selected channel's data after its identifier changes.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     if (channelId) void loadChannelDetails(Number(channelId))
   }, [channelId, loadChannelDetails])
 
@@ -274,6 +277,36 @@ const ApiWebhooksTab = () => {
     }
   }
 
+  const deliveryColumns = useMemo<ColumnDef<WebhookDeliveryRecord>[]>(
+    () => [
+      {
+        accessorKey: 'event',
+        header: 'Event',
+        enableSorting: false,
+        cell: ({ row }) => <div><div className='font-medium'>{row.original.event}</div><div className='text-xs text-muted-foreground'>{row.original.event_id}</div></div>
+      },
+      { accessorKey: 'subscription.url', id: 'endpoint', header: 'Endpoint', enableSorting: false, cell: ({ row }) => <span className='block max-w-64 truncate'>{row.original.subscription?.url ?? '—'}</span> },
+      {
+        accessorKey: 'status',
+        header: 'Status',
+        enableSorting: false,
+        cell: ({ row }) => <Badge variant={row.original.status === 'delivered' ? 'default' : row.original.status === 'dead_letter' ? 'destructive' : 'secondary'}>{row.original.status}</Badge>
+      },
+      { accessorKey: 'attempt_count', header: 'Attempts', enableSorting: false },
+      { accessorKey: 'response_status', header: 'Response', enableSorting: false, cell: ({ row }) => row.original.response_status ?? '—' }
+    ],
+    []
+  )
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const deliveryTable = useReactTable({
+    data: deliveries,
+    columns: deliveryColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getRowId: delivery => String(delivery.id)
+  })
+
   const toggleProductPublished = async (product: CatalogProduct, published: boolean) => {
     if (!channelId) return
 
@@ -404,10 +437,15 @@ const ApiWebhooksTab = () => {
           <Card>
             <CardHeader className='flex-row items-center justify-between'><div><CardTitle>Webhook delivery log</CardTitle><CardDescription>Review recent delivery attempts and retry events that landed in the dead-letter queue.</CardDescription></div><Button variant='outline' size='icon' aria-label='Refresh delivery log' onClick={() => void loadChannelDetails(Number(channelId))}><RefreshCw /></Button></CardHeader>
             <CardContent>
-              <div className='overflow-x-auto'><Table><TableHeader><TableRow><TableHead>Event</TableHead><TableHead>Endpoint</TableHead><TableHead>Status</TableHead><TableHead>Attempts</TableHead><TableHead>Response</TableHead><TableHead /></TableRow></TableHeader><TableBody>
-                {deliveries.map(delivery => <TableRow key={delivery.id}><TableCell><div className='font-medium'>{delivery.event}</div><div className='text-xs text-muted-foreground'>{delivery.event_id}</div></TableCell><TableCell className='max-w-64 truncate'>{delivery.subscription?.url ?? '—'}</TableCell><TableCell><Badge variant={delivery.status === 'delivered' ? 'default' : delivery.status === 'dead_letter' ? 'destructive' : 'secondary'}>{delivery.status}</Badge></TableCell><TableCell>{delivery.attempt_count}</TableCell><TableCell>{delivery.response_status ?? '—'}</TableCell><TableCell>{delivery.status === 'dead_letter' || delivery.status === 'pending' ? <Button size='sm' variant='outline' onClick={() => void replayDelivery(delivery)}>Retry</Button> : null}</TableCell></TableRow>)}
-                {!deliveries.length && <TableRow><TableCell colSpan={6} className='py-8 text-center text-muted-foreground'>No webhook deliveries have been recorded.</TableCell></TableRow>}
-              </TableBody></Table></div>
+              <DataTableShell
+                table={deliveryTable}
+                loading={loading}
+                rowCount={deliveries.length}
+                emptyState='No webhook deliveries have been recorded.'
+                renderRowActions={row => (row.original.status === 'dead_letter' || row.original.status === 'pending')
+                  ? <DropdownMenuItem onClick={() => void replayDelivery(row.original)}>Retry delivery</DropdownMenuItem>
+                  : null}
+              />
             </CardContent>
           </Card>
         </>

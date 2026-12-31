@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type FormEvent } from 'react'
 
-import { Archive, CirclePlus, Download, Ellipsis, Eye, Images, LoaderCircle, MessageSquareText, Package, Pencil, Percent, RefreshCw, Search, Settings2, Sparkles, Star, Tags, Trash2, Upload } from 'lucide-react'
+import type { ColumnDef, PaginationState, RowSelectionState, Updater } from '@tanstack/react-table'
+import { getCoreRowModel, useReactTable } from '@tanstack/react-table'
+import { CirclePlus, Download, Ellipsis, Images, LoaderCircle, MessageSquareText, Package, Percent, RefreshCw, Search, Settings2, Sparkles, Star, Trash2, Upload } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
 import CurrencyAmount from '@/components/shared/currency-amount'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,8 +19,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import ProductImage from '@/components/product-image'
@@ -76,6 +77,7 @@ type ProductFilters = {
 }
 
 type ProductBulkAction = '' | 'activate' | 'deactivate' | 'feature' | 'unfeature'
+type ProductView = 'all' | 'active' | 'inactive'
 
 const emptyProductFilters: ProductFilters = { categoryId: '', productType: '', stockStatus: '', brandId: '' }
 
@@ -121,13 +123,20 @@ const CatalogPage = () => {
   const [categories, setCategories] = useState<CatalogCategory[]>([])
   const [catalogTags, setCatalogTags] = useState<CatalogTag[]>([])
   const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(25)
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
   const [lastPage, setLastPage] = useState(1)
   const [total, setTotal] = useState(0)
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
+  const [productView, setProductView] = useState<ProductView>('all')
   const [filterDraft, setFilterDraft] = useState<ProductFilters>(emptyProductFilters)
   const [filters, setFilters] = useState<ProductFilters>(emptyProductFilters)
-  const [selectedProductIds, setSelectedProductIds] = useState<number[]>([])
+
+  const selectedProductIds = Object.entries(rowSelection)
+    .filter(([, selected]) => selected)
+    .map(([id]) => Number(id))
+
   const [bulkAction, setBulkAction] = useState<ProductBulkAction>('')
   const [applyingBulkAction, setApplyingBulkAction] = useState(false)
   const [refresh, setRefresh] = useState(0)
@@ -181,7 +190,7 @@ const CatalogPage = () => {
     const timer = window.setTimeout(() => {
       setQuery(search.trim())
       setPage(1)
-      setSelectedProductIds([])
+      setRowSelection({})
     }, 250)
 
     return () => window.clearTimeout(timer)
@@ -206,8 +215,9 @@ const CatalogPage = () => {
           getProducts({
             page,
             query,
-            perPage: 25,
+            perPage,
             activeOnly: false,
+            isActive: productView === 'all' ? undefined : productView === 'active',
             categoryId: filters.categoryId ? Number(filters.categoryId) : undefined,
             productType: filters.productType || undefined,
             stockStatus: filters.stockStatus || undefined,
@@ -239,7 +249,7 @@ const CatalogPage = () => {
     void load()
 
     return () => { active = false }
-  }, [filters, onError, page, query, refresh, router])
+  }, [filters, onError, page, perPage, productView, query, refresh, router])
 
   const startCreate = () => {
     const primary = activeLocations.find(location => location.is_primary) ?? activeLocations[0]
@@ -480,7 +490,7 @@ const CatalogPage = () => {
     } catch (cause) { onError(cause) }
   }
 
-  const toggleFeatured = async (product: CatalogProduct) => {
+  const toggleFeatured = useCallback(async (product: CatalogProduct) => {
     try {
       await updateProduct(product.id, { is_featured: !product.is_featured })
       setProducts(current => current.map(item => item.id === product.id ? { ...item, is_featured: !product.is_featured } : item))
@@ -488,7 +498,7 @@ const CatalogPage = () => {
     } catch (cause) {
       onError(cause)
     }
-  }
+  }, [onError])
 
   const applyBulkAction = async () => {
     if (!selectedProductIds.length || !bulkAction) return
@@ -516,7 +526,7 @@ const CatalogPage = () => {
         toast.success(`Updated ${updated} product${updated === 1 ? '' : 's'}.`)
       }
 
-      setSelectedProductIds([])
+      setRowSelection({})
       setBulkAction('')
       setRefresh(value => value + 1)
     } finally {
@@ -567,6 +577,156 @@ const CatalogPage = () => {
       toast.success(variant.is_active ? 'Variant deactivated.' : 'Variant reactivated.')
     } catch (cause) { onError(cause) }
   }
+
+  const productColumns = useMemo<ColumnDef<CatalogProduct>[]>(
+    () => [
+      {
+        accessorKey: 'name',
+        header: 'Product',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const product = row.original
+          const image = product.media?.find(media => media.media_type === 'image')
+
+          return (
+            <div className='flex min-w-52 items-center gap-3'>
+              <ProductImage name={product.name} src={image?.url} alt={image?.alt_text} className='size-11 rounded-md' iconClassName='size-5' />
+              <div className='flex min-w-0 flex-col gap-1'>
+                <span className='font-medium'>{product.name}</span>
+                <span className='text-xs text-muted-foreground'>{product.product_type ?? 'simple'}{product.expiry_date ? ` · Exp ${product.expiry_date}` : ''}</span>
+              </div>
+            </div>
+          )
+        }
+      },
+      { accessorKey: 'sku', header: 'SKU', enableSorting: false, cell: ({ row }) => row.original.sku || '—' },
+      { accessorKey: 'barcode', header: 'GTIN, UPC, EAN or ISBN', enableSorting: false, cell: ({ row }) => row.original.barcode || '—' },
+      {
+        accessorKey: 'stock_status',
+        header: 'Stock',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const product = row.original
+          const stockStatus = product.stock_status ?? (Number(product.stock) > 0 ? 'instock' : 'outofstock')
+          const low = product.is_active && Number(product.stock) <= Number(product.reorder_level)
+
+          const statusClass = stockStatus === 'instock'
+            ? 'font-medium text-emerald-700 dark:text-emerald-400'
+            : stockStatus === 'outofstock'
+              ? 'font-medium text-destructive'
+              : 'font-medium text-amber-700 dark:text-amber-400'
+
+          return (
+            <div className='flex flex-col gap-1'>
+              <span className={statusClass}>{stockStatus === 'instock' ? 'In stock' : stockStatus === 'outofstock' ? 'Out of stock' : 'On backorder'}</span>
+              <span className='text-xs text-muted-foreground'>{product.stock} {product.unit}{low ? ' · Reorder' : ''}</span>
+            </div>
+          )
+        }
+      },
+      { accessorKey: 'price', header: 'Price', enableSorting: false, cell: ({ row }) => money(row.original.price) },
+      {
+        id: 'categories',
+        header: 'Categories',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const product = row.original
+          const categoryNames = product.categories?.map(category => category.name)
+
+          return <span className='max-w-48 whitespace-normal text-sm'>{categoryNames?.length ? categoryNames.join(', ') : product.primary_category?.name || product.category || '—'}</span>
+        }
+      },
+      {
+        id: 'tags',
+        header: 'Tags',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const productTags = row.original.tags?.map(tag => tag.name)
+
+          return <span className='max-w-56 whitespace-normal text-sm'>{productTags?.length ? productTags.join(', ') : '—'}</span>
+        }
+      },
+      {
+        accessorKey: 'is_featured',
+        header: 'Featured',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const product = row.original
+
+          return (
+            <Button type='button' variant='ghost' size='icon-sm' aria-label={`${product.is_featured ? 'Remove from' : 'Add to'} featured products: ${product.name}`} onClick={() => void toggleFeatured(product)}>
+              <Star className={product.is_featured ? 'fill-amber-400 text-amber-500' : 'text-muted-foreground'} />
+            </Button>
+          )
+        }
+      },
+      { accessorKey: 'brand.name', id: 'brand', header: 'Product brand', enableSorting: false, cell: ({ row }) => row.original.brand?.name || '—' },
+      {
+        accessorKey: 'created_at',
+        header: 'Date',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex flex-col gap-1 text-xs'>
+            <span className='font-medium'>{row.original.status === 'draft' ? 'Draft' : row.original.status === 'pending' ? 'Pending' : row.original.status === 'private' ? 'Private' : row.original.is_active ? 'Published' : 'Inactive'}</span>
+            <span className='text-muted-foreground'>{formatProductDate(row.original.created_at)}</span>
+          </div>
+        )
+      },
+    ],
+    [toggleFeatured]
+  )
+
+  const paginationState: PaginationState = { pageIndex: page - 1, pageSize: perPage }
+
+  const handlePaginationChange = (updater: Updater<PaginationState>) => {
+    const nextPagination = typeof updater === 'function' ? updater(paginationState) : updater
+
+    if (nextPagination.pageSize !== perPage) {
+      setPerPage(nextPagination.pageSize)
+      setPage(1)
+      setRowSelection({})
+    } else if (nextPagination.pageIndex !== page - 1) {
+      setPage(nextPagination.pageIndex + 1)
+      setRowSelection({})
+    }
+  }
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const productTable = useReactTable({
+    data: products,
+    columns: productColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: product => String(product.id),
+    enableRowSelection: true,
+    manualPagination: true,
+    pageCount: lastPage,
+    state: { pagination: paginationState, rowSelection },
+    onPaginationChange: handlePaginationChange,
+    onRowSelectionChange: setRowSelection
+  })
+
+  const variantColumns = useMemo<ColumnDef<ProductVariant>[]>(
+    () => [
+      { accessorKey: 'sku', header: 'SKU', enableSorting: false },
+      { accessorKey: 'barcode', header: 'Barcode', enableSorting: false, cell: ({ row }) => row.original.barcode || '—' },
+      { accessorKey: 'price', header: 'Price', enableSorting: false, cell: ({ row }) => money(row.original.price ?? variantProduct?.price ?? 0) },
+      { accessorKey: 'stock', header: 'Stock', enableSorting: false },
+      {
+        accessorKey: 'is_active',
+        header: 'Status',
+        enableSorting: false,
+        cell: ({ row }) => <Badge variant={row.original.is_active ? 'default' : 'outline'}>{row.original.is_active ? 'Active' : 'Inactive'}</Badge>
+      }
+    ],
+    [variantProduct?.price]
+  )
+
+  const variantTable = useReactTable({
+    data: variants,
+    columns: variantColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: variant => String(variant.id)
+  })
 
   return (
     <div className='flex flex-col gap-6'>
@@ -634,59 +794,64 @@ const CatalogPage = () => {
               </Select>
             </div>
             <div className='flex gap-2'>
-              <Button variant='outline' onClick={() => { setFilters({ ...filterDraft }); setPage(1); setSelectedProductIds([]) }}>Filter</Button>
-              <Button variant='ghost' onClick={() => { setFilterDraft(emptyProductFilters); setFilters(emptyProductFilters); setPage(1); setSelectedProductIds([]) }}>Clear</Button>
+              <Button variant='outline' onClick={() => { setFilters({ ...filterDraft }); setPage(1); setRowSelection({}) }}>Filter</Button>
+              <Button variant='ghost' onClick={() => { setFilterDraft(emptyProductFilters); setFilters(emptyProductFilters); setPage(1); setRowSelection({}) }}>Clear</Button>
             </div>
           </div>
         </CardHeader>
         <CardContent>
-          <Table className='min-w-[1450px]'>
-              <TableHeader><TableRow>
-                <TableHead className='w-10'><Checkbox aria-label='Select all products on this page' checked={products.length > 0 && selectedProductIds.length === products.length} onCheckedChange={checked => setSelectedProductIds(checked === true ? products.map(product => product.id) : [])} /></TableHead>
-                <TableHead>Product</TableHead><TableHead>SKU</TableHead><TableHead>GTIN, UPC, EAN or ISBN</TableHead><TableHead>Stock</TableHead><TableHead>Price</TableHead><TableHead>Categories</TableHead><TableHead>Tags</TableHead><TableHead>Featured</TableHead><TableHead>Product brands</TableHead><TableHead>Date</TableHead><TableHead>Views: 30 days</TableHead><TableHead className='text-right'>Actions</TableHead>
-              </TableRow></TableHeader>
-              <TableBody>
-                {loading ? Array.from({ length: 5 }, (_, row) => <TableRow key={row}>{Array.from({ length: 13 }, (_, col) => <TableCell key={col}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>) :
-                  products.map(product => {
-                    const low = product.is_active && Number(product.stock) <= Number(product.reorder_level)
-                    const stockStatus = product.stock_status ?? (Number(product.stock) > 0 ? 'instock' : 'outofstock')
-
-                    return <TableRow key={product.id}>
-                      <TableCell><Checkbox aria-label={`Select ${product.name}`} checked={selectedProductIds.includes(product.id)} onCheckedChange={checked => setSelectedProductIds(current => checked === true ? [...new Set([...current, product.id])] : current.filter(id => id !== product.id))} /></TableCell>
-                      <TableCell><div className='flex min-w-52 items-center gap-3'><ProductImage name={product.name} src={product.media?.find(media => media.media_type === 'image')?.url} alt={product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-11 rounded-md' iconClassName='size-5' /><div className='flex min-w-0 flex-col gap-1'><span className='font-medium'>{product.name}</span><span className='text-xs text-muted-foreground'>{product.product_type ?? 'simple'}{product.expiry_date ? ` · Exp ${product.expiry_date}` : ''}</span></div></div></TableCell>
-                      <TableCell>{product.sku || '—'}</TableCell>
-                      <TableCell>{product.barcode || '—'}</TableCell>
-                      <TableCell><div className='flex flex-col gap-1'><span className={stockStatus === 'instock' ? 'font-medium text-emerald-700 dark:text-emerald-400' : stockStatus === 'outofstock' ? 'font-medium text-destructive' : 'font-medium text-amber-700 dark:text-amber-400'}>{stockStatus === 'instock' ? 'In stock' : stockStatus === 'outofstock' ? 'Out of stock' : 'On backorder'}</span><span className='text-xs text-muted-foreground'>{product.stock} {product.unit}{low ? ' · Reorder' : ''}</span></div></TableCell>
-                      <TableCell className='whitespace-nowrap'>{money(product.price)}</TableCell>
-                      <TableCell className='max-w-48 whitespace-normal text-sm'>{product.categories?.length ? product.categories.map(category => category.name).join(', ') : product.primary_category?.name || product.category || '—'}</TableCell>
-                      <TableCell className='max-w-56 whitespace-normal text-sm'>{product.tags?.length ? product.tags.map(tag => tag.name).join(', ') : '—'}</TableCell>
-                      <TableCell><Button type='button' variant='ghost' size='icon-sm' aria-label={`${product.is_featured ? 'Remove from' : 'Add to'} featured products: ${product.name}`} onClick={() => void toggleFeatured(product)}><Star className={product.is_featured ? 'fill-amber-400 text-amber-500' : 'text-muted-foreground'} /></Button></TableCell>
-                      <TableCell>{product.brand?.name || '—'}</TableCell>
-                      <TableCell><div className='flex flex-col gap-1 text-xs'><span className='font-medium'>{product.status === 'draft' ? 'Draft' : product.status === 'pending' ? 'Pending' : product.status === 'private' ? 'Private' : product.is_active ? 'Published' : 'Inactive'}</span><span className='text-muted-foreground'>{formatProductDate(product.created_at)}</span></div></TableCell>
-                      <TableCell><span className='inline-flex items-center gap-1 text-muted-foreground' title='Product page view tracking is not available yet'><Eye className='size-3.5' />—</span></TableCell>
-                      <TableCell><div className='flex justify-end gap-1'>
-                        <Button variant='ghost' size='icon' aria-label={`Edit ${product.name}`} onClick={() => startEdit(product)}><Pencil /></Button>
-                        <Button variant='ghost' size='icon' aria-label={`Manage variants for ${product.name}`} onClick={() => void showVariants(product)}><Tags /></Button>
-                        <Button variant='ghost' size='icon' aria-label={`${product.is_active ? 'Deactivate' : 'Reactivate'} ${product.name}`} onClick={() => void toggleProduct(product)}><Archive /></Button>
-                      </div></TableCell>
-                    </TableRow>
-                  })}
-                {!loading && products.length === 0 && <TableRow><TableCell colSpan={13} className='py-12 text-center text-muted-foreground'>{query ? 'No products match this search.' : 'No products have been added yet.'}</TableCell></TableRow>}
-              </TableBody>
-          </Table>
-          <div className='flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between'>
-            <div className='flex flex-wrap items-center gap-2'>
-              <p className='text-sm text-muted-foreground'>{selectedProductIds.length ? `${selectedProductIds.length} selected · ` : ''}{total} products · Page {page} of {lastPage}</p>
-              {selectedProductIds.length > 0 && <>
+          <DataTableShell
+            table={productTable}
+            views={[
+              { id: 'all', label: 'All products' },
+              { id: 'active', label: 'Active' },
+              { id: 'inactive', label: 'Inactive' }
+            ]}
+            activeView={productView}
+            onViewChange={view => {
+              if (view === 'all' || view === 'active' || view === 'inactive') {
+                setProductView(view)
+                setPage(1)
+                setRowSelection({})
+              }
+            }}
+            loading={loading}
+            emptyState={query || Object.values(filters).some(Boolean) ? 'No products match the current search or filters.' : 'No products have been added yet.'}
+            rowCount={total}
+            tableClassName='min-w-[1450px]'
+            toolbarActions={selectedProductIds.length > 0 && (
+              <div className='flex items-center gap-2'>
                 <Select value={bulkAction || 'none'} onValueChange={value => setBulkAction(value === 'none' || !value ? '' : value as ProductBulkAction)}>
                   <SelectTrigger aria-label='Bulk actions' className='w-40'><SelectValue placeholder='Bulk actions' /></SelectTrigger>
                   <SelectContent><SelectGroup><SelectItem value='none'>Bulk actions</SelectItem><SelectItem value='activate'>Activate</SelectItem><SelectItem value='deactivate'>Deactivate</SelectItem><SelectItem value='feature'>Feature</SelectItem><SelectItem value='unfeature'>Remove featured</SelectItem></SelectGroup></SelectContent>
                 </Select>
                 <Button size='sm' variant='outline' onClick={() => void applyBulkAction()} disabled={!bulkAction || applyingBulkAction}>{applyingBulkAction ? <LoaderCircle className='animate-spin' data-icon='inline-start' /> : null}Apply</Button>
-              </>}
-            </div>
-            <div className='flex gap-2'><Button size='sm' variant='outline' disabled={page <= 1 || loading} onClick={() => { setSelectedProductIds([]); setPage(page - 1) }}>Previous</Button><Button size='sm' variant='outline' disabled={page >= lastPage || loading} onClick={() => { setSelectedProductIds([]); setPage(page + 1) }}>Next</Button></div>
-          </div>
+              </div>
+            )}
+            renderRowActions={row => (
+              <>
+                <DropdownMenuItem onClick={() => startEdit(row.original)}>Edit product</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void showVariants(row.original)}>Manage variants</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void toggleProduct(row.original)}>{row.original.is_active ? 'Deactivate product' : 'Reactivate product'}</DropdownMenuItem>
+              </>
+            )}
+            pagination={{
+              pageIndex: page - 1,
+              pageCount: lastPage,
+              pageSize: perPage,
+              rowCount: total,
+              onPageChange: pageIndex => {
+                setPage(pageIndex + 1)
+                setRowSelection({})
+              },
+              onPageSizeChange: nextPageSize => {
+                setPerPage(nextPageSize)
+                setPage(1)
+                setRowSelection({})
+              }
+            }}
+            pageSizeOptions={[10, 25, 50, 100]}
+          />
         </CardContent>
       </Card>
       </div>
@@ -976,7 +1141,16 @@ const CatalogPage = () => {
       <Dialog open={variantsOpen} onOpenChange={setVariantsOpen}>
         <DialogContent className='max-h-[85vh] overflow-y-auto sm:max-w-2xl'>
           <DialogHeader><DialogTitle>Variants · {variantProduct?.name}</DialogTitle><DialogDescription>Use variants for pack sizes/options that need separate SKU, barcode, stock or pricing.</DialogDescription></DialogHeader>
-          <div className='overflow-x-auto'><Table><TableHeader><TableRow><TableHead>SKU</TableHead><TableHead>Barcode</TableHead><TableHead>Price</TableHead><TableHead>Stock</TableHead><TableHead>Status</TableHead><TableHead /></TableRow></TableHeader><TableBody>{variants.map(variant => <TableRow key={variant.id}><TableCell>{variant.sku}</TableCell><TableCell>{variant.barcode || '—'}</TableCell><TableCell>{money(variant.price ?? variantProduct?.price ?? 0)}</TableCell><TableCell>{variant.stock}</TableCell><TableCell><Badge variant={variant.is_active ? 'default' : 'outline'}>{variant.is_active ? 'Active' : 'Inactive'}</Badge></TableCell><TableCell><Button size='sm' variant='ghost' onClick={() => void toggleVariant(variant)}>{variant.is_active ? 'Deactivate' : 'Reactivate'}</Button></TableCell></TableRow>)}</TableBody></Table></div>
+          <DataTableShell
+            table={variantTable}
+            rowCount={variants.length}
+            emptyState='No variants have been added yet.'
+            renderRowActions={row => (
+              <DropdownMenuItem onClick={() => void toggleVariant(row.original)}>
+                {row.original.is_active ? 'Deactivate variant' : 'Reactivate variant'}
+              </DropdownMenuItem>
+            )}
+          />
           <form onSubmit={event => void addVariant(event)}><FieldSet><FieldLegend>Add variant</FieldLegend><FieldGroup className='grid gap-3 sm:grid-cols-3'><TextField id='variant-sku' label='SKU' required value={newVariant.sku} onChange={sku => setNewVariant({ ...newVariant, sku })} /><TextField id='variant-barcode' label='Barcode' value={newVariant.barcode} onChange={barcode => setNewVariant({ ...newVariant, barcode })} /><TextField id='variant-price' label='Price' type='number' min='0' step='0.01' value={newVariant.price} onChange={price => setNewVariant({ ...newVariant, price })} /><TextField id='variant-cost' label='Cost' type='number' min='0' step='0.01' value={newVariant.cost} onChange={cost => setNewVariant({ ...newVariant, cost })} /><TextField id='variant-reorder' label='Reorder level' type='number' min='0' step='0.001' value={newVariant.reorder} onChange={reorder => setNewVariant({ ...newVariant, reorder })} /><TextField id='variant-opening' label='Opening stock' type='number' min='0' step='0.001' value={newVariant.opening} onChange={opening => setNewVariant({ ...newVariant, opening })} /></FieldGroup></FieldSet><DialogFooter className='mt-4'><Button type='submit' disabled={saving}>{saving ? 'Saving…' : 'Add variant'}</Button></DialogFooter></form>
           <Alert><AlertDescription>Variant attributes are not configurable through the current backend API. Variants remain available by SKU and barcode.</AlertDescription></Alert>
         </DialogContent>

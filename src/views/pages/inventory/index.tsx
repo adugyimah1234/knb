@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 
+import type { ColumnDef } from '@tanstack/react-table'
+import { getCoreRowModel, getPaginationRowModel, useReactTable } from '@tanstack/react-table'
 import { ArrowDownUp, ClipboardCheck, Package, Plus, RefreshCw, Warehouse } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
@@ -10,14 +12,15 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import ProductImage from '@/components/product-image'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError, clearAccessToken, getAccessToken, getAuthenticatedUser } from '@/lib/retail-api'
@@ -68,6 +71,7 @@ const InventoryPage = () => {
   const [products, setProducts] = useState<CatalogProduct[]>([])
   const [locationId, setLocationId] = useState('')
   const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(50)
   const [refresh, setRefresh] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -182,12 +186,12 @@ const InventoryPage = () => {
         const selectedLocation = locationId ? Number(locationId) : ''
 
         const result = tab === 'stock'
-          ? await getInventoryStock(page, selectedLocation)
+          ? await getInventoryStock(page, selectedLocation, perPage)
           : tab === 'movements'
-            ? await getInventoryMovements(page, selectedLocation)
+            ? await getInventoryMovements(page, selectedLocation, perPage)
             : tab === 'transfers'
-              ? await getInventoryTransfers(page, selectedLocation)
-              : await getStockCounts(page, selectedLocation)
+              ? await getInventoryTransfers(page, selectedLocation, perPage)
+              : await getStockCounts(page, selectedLocation, perPage)
 
         if (!active) return
         setTotal(result.total)
@@ -208,7 +212,7 @@ const InventoryPage = () => {
     void load()
 
     return () => { active = false }
-  }, [handleError, locationId, page, refresh, tab])
+  }, [handleError, locationId, page, perPage, refresh, tab])
 
   const reload = () => setRefresh(value => value + 1)
 
@@ -406,6 +410,158 @@ const InventoryPage = () => {
     }
   }
 
+  const stockColumns = useMemo<ColumnDef<InventoryStock>[]>(
+    () => [
+      {
+        id: 'product',
+        header: 'Product',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex items-center gap-3'>
+            <ProductImage name={row.original.product.name} src={row.original.product.media?.find(media => media.media_type === 'image')?.url} alt={row.original.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' />
+            <div className='flex flex-col gap-1'>
+              <span className='font-medium'>{row.original.product.name}</span>
+              <span className='text-xs text-muted-foreground'>{row.original.variant?.sku ?? row.original.product.sku} · {row.original.product.unit}</span>
+            </div>
+          </div>
+        )
+      },
+      { id: 'location', header: 'Location', enableSorting: false, cell: ({ row }) => row.original.location.name },
+      { accessorKey: 'stock', header: 'On hand', enableSorting: false, cell: ({ row }) => qty(row.original.stock) },
+      { accessorKey: 'reserved_stock', header: 'Reserved', enableSorting: false, cell: ({ row }) => qty(row.original.reserved_stock) },
+      {
+        id: 'available',
+        header: 'Available',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const available = Number(row.original.stock) - Number(row.original.reserved_stock)
+
+          return <Badge variant={available <= 0 ? 'destructive' : 'secondary'}>{qty(available)}</Badge>
+        }
+      }
+    ],
+    []
+  )
+
+  const movementColumns = useMemo<ColumnDef<InventoryMovement>[]>(
+    () => [
+      { accessorKey: 'type', header: 'Movement', enableSorting: false, cell: ({ row }) => <Badge variant='outline'>{row.original.type.replaceAll('_', ' ')}</Badge> },
+      {
+        id: 'product',
+        header: 'Product',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex items-center gap-3'>
+            <ProductImage name={row.original.product.name} src={row.original.product.media?.find(media => media.media_type === 'image')?.url} alt={row.original.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' />
+            <div className='flex flex-col gap-1'>
+              <span>{row.original.product.name}</span>
+              <span className='text-xs text-muted-foreground'>{row.original.variant?.sku ?? row.original.product.sku}</span>
+            </div>
+          </div>
+        )
+      },
+      { id: 'location', header: 'Location', enableSorting: false, cell: ({ row }) => row.original.location?.name ?? '—' },
+      { accessorKey: 'quantity_change', header: 'Change', enableSorting: false, cell: ({ row }) => <span className={Number(row.original.quantity_change) < 0 ? 'text-destructive' : ''}>{Number(row.original.quantity_change) > 0 ? '+' : ''}{qty(row.original.quantity_change)}</span> },
+      { accessorKey: 'running_balance', header: 'Balance after', enableSorting: false, cell: ({ row }) => qty(row.original.running_balance) },
+      { id: 'reference', header: 'Reference / note', enableSorting: false, cell: ({ row }) => <div className='flex max-w-56 flex-col gap-1'><span>{row.original.reference ?? '—'}</span><span className='truncate text-xs text-muted-foreground'>{row.original.note ?? '—'}</span></div> },
+      { accessorKey: 'created_at', header: 'Recorded', enableSorting: false, cell: ({ row }) => <div className='flex flex-col gap-1'><span>{new Date(row.original.created_at).toLocaleDateString('en-GH')}</span><span className='text-xs text-muted-foreground'>{row.original.user?.name ?? 'System'}</span></div> }
+    ],
+    []
+  )
+
+  const transferColumns = useMemo<ColumnDef<InventoryTransfer>[]>(
+    () => [
+      { accessorKey: 'transfer_number', header: 'Transfer', enableSorting: false, cell: ({ row }) => <div className='flex flex-col gap-1'><span className='font-medium'>{row.original.transfer_number}</span><span className='text-xs text-muted-foreground'>{new Date(row.original.created_at).toLocaleDateString('en-GH')}</span></div> },
+      { id: 'route', header: 'Route', enableSorting: false, cell: ({ row }) => `${row.original.from_location?.name ?? '—'} → ${row.original.to_location?.name ?? '—'}` },
+      { id: 'items', header: 'Items', enableSorting: false, cell: ({ row }) => <div className='flex flex-col gap-2'>{row.original.items.map(line => <span key={line.id} className='flex items-center gap-2 text-sm'><ProductImage name={line.product.name} src={line.product.media?.find(media => media.media_type === 'image')?.url} alt={line.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-8 rounded' iconClassName='size-4' />{line.product.name}: {qty(line.requested_quantity)}</span>)}</div> },
+      { id: 'creator', header: 'Requested by', enableSorting: false, cell: ({ row }) => row.original.creator?.name ?? '—' },
+      { accessorKey: 'status', header: 'Status', enableSorting: false, cell: ({ row }) => <Badge variant={badgeVariant(row.original.status)}>{transferLabels[row.original.status]}</Badge> }
+    ],
+    []
+  )
+
+  const countColumns = useMemo<ColumnDef<StockCount>[]>(
+    () => [
+      { accessorKey: 'count_number', header: 'Count', enableSorting: false, cell: ({ row }) => <span className='font-medium'>{row.original.count_number}</span> },
+      { id: 'location', header: 'Location', enableSorting: false, cell: ({ row }) => row.original.location?.name ?? '—' },
+      { accessorKey: 'items_count', header: 'Items', enableSorting: false, cell: ({ row }) => row.original.items_count ?? '—' },
+      { id: 'creator', header: 'Started by', enableSorting: false, cell: ({ row }) => row.original.creator?.name ?? '—' },
+      { id: 'approver', header: 'Approver', enableSorting: false, cell: ({ row }) => row.original.approver?.name ?? '—' },
+      { accessorKey: 'status', header: 'Status', enableSorting: false, cell: ({ row }) => <Badge variant={badgeVariant(row.original.status)}>{countLabels[row.original.status]}</Badge> }
+    ],
+    []
+  )
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const stockTable = useReactTable({ data: stock, columns: stockColumns, getCoreRowModel: getCoreRowModel(), getRowId: row => String(row.id), manualPagination: true, pageCount: lastPage })
+
+  const movementTable = useReactTable({ data: movements, columns: movementColumns, getCoreRowModel: getCoreRowModel(), getRowId: row => String(row.id), manualPagination: true, pageCount: lastPage })
+
+  const transferTable = useReactTable({ data: transfers, columns: transferColumns, getCoreRowModel: getCoreRowModel(), getRowId: row => String(row.id), manualPagination: true, pageCount: lastPage })
+
+  const countTable = useReactTable({ data: counts, columns: countColumns, getCoreRowModel: getCoreRowModel(), getRowId: row => String(row.id), manualPagination: true, pageCount: lastPage })
+
+  const countEntryColumns = useMemo<ColumnDef<CountLine>[]>(
+    () => [
+      {
+        id: 'product',
+        header: 'Product',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex items-center gap-3'>
+            <ProductImage name={row.original.product.name} src={row.original.product.media?.find(media => media.media_type === 'image')?.url} alt={row.original.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' />
+            <div className='flex flex-col gap-1'>
+              <span>{row.original.product.name}</span>
+              <span className='text-xs text-muted-foreground'>{row.original.variant?.sku ?? row.original.product.sku}</span>
+            </div>
+          </div>
+        )
+      },
+      { accessorKey: 'system_quantity', header: 'System', enableSorting: false, cell: ({ row }) => `${qty(row.original.system_quantity)} ${row.original.product.unit}` },
+      {
+        id: 'physical_count',
+        header: 'Physical count',
+        enableSorting: false,
+        cell: ({ row }) => <Input className='min-w-28' type='number' min='0' step='0.001' value={countAmounts[row.original.id] ?? ''} onChange={event => setCountAmounts(current => ({ ...current, [row.original.id]: event.target.value }))} />
+      },
+      {
+        id: 'variance_note',
+        header: 'Variance note',
+        enableSorting: false,
+        cell: ({ row }) => <Input className='min-w-36' value={countItemNotes[row.original.id] ?? ''} onChange={event => setCountItemNotes(current => ({ ...current, [row.original.id]: event.target.value }))} placeholder='Optional' />
+      }
+    ],
+    [countAmounts, countItemNotes]
+  )
+
+  const countReviewColumns = useMemo<ColumnDef<CountLine>[]>(
+    () => [
+      {
+        id: 'product',
+        header: 'Product',
+        enableSorting: false,
+        cell: ({ row }) => <div className='flex items-center gap-3'><ProductImage name={row.original.product.name} src={row.original.product.media?.find(media => media.media_type === 'image')?.url} alt={row.original.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' />{row.original.product.name}</div>
+      },
+      { accessorKey: 'system_quantity', header: 'System', enableSorting: false, cell: ({ row }) => qty(row.original.system_quantity) },
+      { accessorKey: 'counted_quantity', header: 'Counted', enableSorting: false, cell: ({ row }) => qty(row.original.counted_quantity) },
+      { accessorKey: 'difference', header: 'Variance', enableSorting: false, cell: ({ row }) => `${Number(row.original.difference) > 0 ? '+' : ''}${qty(row.original.difference)}` },
+      { accessorKey: 'note', header: 'Note', enableSorting: false, cell: ({ row }) => row.original.note || '—' }
+    ],
+    []
+  )
+
+  const countFinalColumns = useMemo<ColumnDef<CountLine>[]>(
+    () => countReviewColumns.slice(0, 4),
+    [countReviewColumns]
+  )
+
+
+  const countEntryTable = useReactTable({ data: countLines, columns: countEntryColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: line => String(line.id) })
+
+  const countReviewTable = useReactTable({ data: countLines, columns: countReviewColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: line => String(line.id) })
+
+  const countFinalTable = useReactTable({ data: countLines, columns: countFinalColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: line => String(line.id) })
+
   return (
     <div className='flex flex-col gap-6'>
       <header className='flex flex-col justify-between gap-4 sm:flex-row sm:items-end'>
@@ -425,53 +581,113 @@ const InventoryPage = () => {
         </div>
 
         <TabsContent value='stock'><div data-tour='inventory-stock'><DataCard title='Stock on hand' description='Balances by location include reserved stock and product variants.'>
-          <Table><TableHeader><TableRow><TableHead>Product</TableHead><TableHead>Location</TableHead><TableHead>On hand</TableHead><TableHead>Reserved</TableHead><TableHead>Available</TableHead><TableHead className='text-right'>Action</TableHead></TableRow></TableHeader><TableBody>
-            {loading ? <LoadingRows cells={6} /> : stock.map(row => {
-              const available = Number(row.stock) - Number(row.reserved_stock)
-
-              return <TableRow key={row.id}><TableCell><div className='flex items-center gap-3'><ProductImage name={row.product.name} src={row.product.media?.find(media => media.media_type === 'image')?.url} alt={row.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' /><div className='flex flex-col gap-1'><span className='font-medium'>{row.product.name}</span><span className='text-xs text-muted-foreground'>{row.variant?.sku ?? row.product.sku} · {row.product.unit}</span></div></div></TableCell><TableCell>{row.location.name}</TableCell><TableCell>{qty(row.stock)}</TableCell><TableCell>{qty(row.reserved_stock)}</TableCell><TableCell><Badge variant={available <= 0 ? 'destructive' : 'secondary'}>{qty(available)}</Badge></TableCell><TableCell className='text-right'><Button size='sm' variant='outline' onClick={() => { setAdjustment({ row, type: 'adjustment' }); setAdjustQuantity(''); setAdjustNote('') }}>Adjust</Button></TableCell></TableRow>
-            })}
-            {!loading && !stock.length && (
-              <EmptyRow colSpan={6}>
-                {activeLocations.length
-                  ? 'No stock balances yet. Add opening stock to a product or record a purchase to start tracking quantities.'
-                  : 'No active store location yet. You can upload products first; add a primary location in Settings before recording stock.'}
-              </EmptyRow>
+          <DataTableShell
+            table={stockTable}
+            loading={loading}
+            rowCount={total}
+            emptyState={activeLocations.length
+              ? 'No stock balances yet. Add opening stock to a product or record a purchase to start tracking quantities.'
+              : 'No active store location yet. You can upload products first; add a primary location in Settings before recording stock.'}
+            renderRowActions={row => (
+              <DropdownMenuItem onClick={() => { setAdjustment({ row: row.original, type: 'adjustment' }); setAdjustQuantity(''); setAdjustNote('') }}>
+                Adjust stock
+              </DropdownMenuItem>
             )}
-          </TableBody></Table>
+            pagination={{
+              pageIndex: page - 1,
+              pageCount: lastPage,
+              pageSize: perPage,
+              rowCount: total,
+              onPageChange: pageIndex => setPage(pageIndex + 1),
+              onPageSizeChange: nextPageSize => {
+                setPerPage(nextPageSize)
+                setPage(1)
+              }
+            }}
+            pageSizeOptions={[10, 25, 50, 100]}
+          />
         </DataCard></div></TabsContent>
 
         <TabsContent value='movements'><DataCard title='Inventory movement ledger' description='Posted adjustments, sales, returns and transfers with references.'>
-          <Table><TableHeader><TableRow><TableHead>Movement</TableHead><TableHead>Product</TableHead><TableHead>Location</TableHead><TableHead>Change</TableHead><TableHead>Balance after</TableHead><TableHead>Reference / note</TableHead><TableHead>Recorded</TableHead></TableRow></TableHeader><TableBody>
-            {loading ? <LoadingRows cells={7} /> : movements.map(move => <TableRow key={move.id}><TableCell><Badge variant='outline'>{move.type.replaceAll('_', ' ')}</Badge></TableCell><TableCell><div className='flex items-center gap-3'><ProductImage name={move.product.name} src={move.product.media?.find(media => media.media_type === 'image')?.url} alt={move.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' /><div className='flex flex-col gap-1'><span>{move.product.name}</span><span className='text-xs text-muted-foreground'>{move.variant?.sku ?? move.product.sku}</span></div></div></TableCell><TableCell>{move.location?.name ?? '—'}</TableCell><TableCell className={Number(move.quantity_change) < 0 ? 'text-destructive' : ''}>{Number(move.quantity_change) > 0 ? '+' : ''}{qty(move.quantity_change)}</TableCell><TableCell>{qty(move.running_balance)}</TableCell><TableCell><div className='flex max-w-56 flex-col gap-1'><span>{move.reference ?? '—'}</span><span className='truncate text-xs text-muted-foreground'>{move.note ?? '—'}</span></div></TableCell><TableCell><div className='flex flex-col gap-1'><span>{new Date(move.created_at).toLocaleDateString('en-GH')}</span><span className='text-xs text-muted-foreground'>{move.user?.name ?? 'System'}</span></div></TableCell></TableRow>)}
-            {!loading && !movements.length && <EmptyRow colSpan={7}>No inventory movements recorded yet.</EmptyRow>}
-          </TableBody></Table>
+          <DataTableShell
+            table={movementTable}
+            loading={loading}
+            rowCount={total}
+            emptyState='No inventory movements recorded yet.'
+            pagination={{
+              pageIndex: page - 1,
+              pageCount: lastPage,
+              pageSize: perPage,
+              rowCount: total,
+              onPageChange: pageIndex => setPage(pageIndex + 1),
+              onPageSizeChange: nextPageSize => {
+                setPerPage(nextPageSize)
+                setPage(1)
+              }
+            }}
+            pageSizeOptions={[10, 25, 50, 100]}
+          />
         </DataCard></TabsContent>
 
         <TabsContent value='transfers'><div data-tour='inventory-transfers'><DataCard title='Location transfers' description='Approve to reserve stock, then record dispatch and receipt quantities.'>
-          <Table><TableHeader><TableRow><TableHead>Transfer</TableHead><TableHead>Route</TableHead><TableHead>Items</TableHead><TableHead>Requested by</TableHead><TableHead>Status</TableHead><TableHead className='text-right'>Actions</TableHead></TableRow></TableHeader><TableBody>
-            {loading ? <LoadingRows cells={6} /> : transfers.map(item => <TableRow key={item.id}><TableCell><div className='flex flex-col gap-1'><span className='font-medium'>{item.transfer_number}</span><span className='text-xs text-muted-foreground'>{new Date(item.created_at).toLocaleDateString('en-GH')}</span></div></TableCell><TableCell>{item.from_location?.name ?? '—'} → {item.to_location?.name ?? '—'}</TableCell><TableCell><div className='flex flex-col gap-2'>{item.items.map(line => <span key={line.id} className='flex items-center gap-2 text-sm'><ProductImage name={line.product.name} src={line.product.media?.find(media => media.media_type === 'image')?.url} alt={line.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-8 rounded' iconClassName='size-4' />{line.product.name}: {qty(line.requested_quantity)}</span>)}</div></TableCell><TableCell>{item.creator?.name ?? '—'}</TableCell><TableCell><Badge variant={badgeVariant(item.status)}>{transferLabels[item.status]}</Badge></TableCell><TableCell><div className='flex flex-wrap justify-end gap-1'>
-              {item.status === 'requested' && <Button size='sm' variant='outline' disabled={busy} onClick={() => void perform(() => approveInventoryTransfer(item.id), 'Transfer approved and stock reserved.')}>Approve</Button>}
-              {item.status === 'approved' && <Button size='sm' variant='outline' onClick={() => startTransferAction(item, 'dispatch')}>Dispatch</Button>}
-              {item.status === 'in_transit' && <Button size='sm' variant='outline' onClick={() => startTransferAction(item, 'receive')}>Receive</Button>}
-              {['requested', 'approved'].includes(item.status) && <Button size='sm' variant='ghost' onClick={() => startTransferAction(item, 'cancel')}>Cancel</Button>}
-            </div></TableCell></TableRow>)}
-            {!loading && !transfers.length && <EmptyRow colSpan={6}>No transfers found. Create a request to move stock.</EmptyRow>}
-          </TableBody></Table>
+          <DataTableShell
+            table={transferTable}
+            loading={loading}
+            rowCount={total}
+            emptyState='No transfers found. Create a request to move stock.'
+            renderRowActions={row => {
+              const item = row.original
+
+              return (
+                <>
+                  {item.status === 'requested' && <DropdownMenuItem disabled={busy} onClick={() => void perform(() => approveInventoryTransfer(item.id), 'Transfer approved and stock reserved.')}>Approve transfer</DropdownMenuItem>}
+                  {item.status === 'approved' && <DropdownMenuItem onClick={() => startTransferAction(item, 'dispatch')}>Dispatch transfer</DropdownMenuItem>}
+                  {item.status === 'in_transit' && <DropdownMenuItem onClick={() => startTransferAction(item, 'receive')}>Receive transfer</DropdownMenuItem>}
+                  {['requested', 'approved'].includes(item.status) && <DropdownMenuItem onClick={() => startTransferAction(item, 'cancel')}>Cancel transfer</DropdownMenuItem>}
+                </>
+              )
+            }}
+            pagination={{
+              pageIndex: page - 1,
+              pageCount: lastPage,
+              pageSize: perPage,
+              rowCount: total,
+              onPageChange: pageIndex => setPage(pageIndex + 1),
+              onPageSizeChange: nextPageSize => {
+                setPerPage(nextPageSize)
+                setPage(1)
+              }
+            }}
+            pageSizeOptions={[10, 25, 50, 100]}
+          />
         </DataCard></div></TabsContent>
 
         <TabsContent value='counts'><div data-tour='inventory-counts'><DataCard title='Stock counts' description='Record a physical count, submit differences and require a second authorized user to approve.'>
-          <Table><TableHeader><TableRow><TableHead>Count</TableHead><TableHead>Location</TableHead><TableHead>Items</TableHead><TableHead>Started by</TableHead><TableHead>Approver</TableHead><TableHead>Status</TableHead><TableHead className='text-right'>Action</TableHead></TableRow></TableHeader><TableBody>
-            {loading ? <LoadingRows cells={7} /> : counts.map(count => <TableRow key={count.id}><TableCell className='font-medium'>{count.count_number}</TableCell><TableCell>{count.location?.name ?? '—'}</TableCell><TableCell>{count.items_count ?? '—'}</TableCell><TableCell>{count.creator?.name ?? '—'}</TableCell><TableCell>{count.approver?.name ?? '—'}</TableCell><TableCell><Badge variant={badgeVariant(count.status)}>{countLabels[count.status]}</Badge></TableCell><TableCell className='text-right'><Button size='sm' variant='outline' onClick={() => void loadCount(count)}>Open count</Button></TableCell></TableRow>)}
-            {!loading && !counts.length && <EmptyRow colSpan={7}>No stock counts yet.</EmptyRow>}
-          </TableBody></Table>
+          <DataTableShell
+            table={countTable}
+            loading={loading}
+            rowCount={total}
+            emptyState='No stock counts yet.'
+            renderRowActions={row => <DropdownMenuItem onClick={() => void loadCount(row.original)}>Open count</DropdownMenuItem>}
+            pagination={{
+              pageIndex: page - 1,
+              pageCount: lastPage,
+              pageSize: perPage,
+              rowCount: total,
+              onPageChange: pageIndex => setPage(pageIndex + 1),
+              onPageSizeChange: nextPageSize => {
+                setPerPage(nextPageSize)
+                setPage(1)
+              }
+            }}
+            pageSizeOptions={[10, 25, 50, 100]}
+          />
         </DataCard></div></TabsContent>
 
         <TabsContent value='offline'>
           <OfflineConflictsPanel onError={handleError} />
         </TabsContent>
       </Tabs>
-      <Pagination page={page} lastPage={lastPage} total={total} loading={loading} onPage={setPage} />
 
       <Dialog open={Boolean(adjustment)} onOpenChange={open => { if (!open) setAdjustment(null) }}><DialogContent className='sm:max-w-lg'><DialogHeader><DialogTitle>Record stock movement</DialogTitle><DialogDescription>{adjustment ? `${adjustment.row.product.name} · ${adjustment.row.location.name}` : ''}</DialogDescription></DialogHeader>
         <form onSubmit={event => void saveAdjustment(event)}><FieldGroup>
@@ -517,14 +733,14 @@ const InventoryPage = () => {
           {selectedCount.status === 'draft' && <div className='flex justify-end'><Button disabled={busy} onClick={() => void perform(async () => { await startStockCount(selectedCount.id); await refreshCountDetail(selectedCount.id) }, 'Physical count started.')}>Start physical count</Button></div>}
           {selectedCount.status === 'counting' && <>
             <Alert><AlertDescription>Enter the physical quantity observed for every item. The system quantity is shown for reference only.</AlertDescription></Alert>
-            <div className='overflow-x-auto'><Table><TableHeader><TableRow><TableHead>Product</TableHead><TableHead>System</TableHead><TableHead>Physical count</TableHead><TableHead>Variance note</TableHead></TableRow></TableHeader><TableBody>{countLines.map(line => <TableRow key={line.id}><TableCell><div className='flex items-center gap-3'><ProductImage name={line.product.name} src={line.product.media?.find(media => media.media_type === 'image')?.url} alt={line.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' /><div className='flex flex-col gap-1'><span>{line.product.name}</span><span className='text-xs text-muted-foreground'>{line.variant?.sku ?? line.product.sku}</span></div></div></TableCell><TableCell>{qty(line.system_quantity)} {line.product.unit}</TableCell><TableCell><Input className='min-w-28' type='number' min='0' step='0.001' value={countAmounts[line.id] ?? ''} onChange={event => setCountAmounts(current => ({ ...current, [line.id]: event.target.value }))} /></TableCell><TableCell><Input className='min-w-36' value={countItemNotes[line.id] ?? ''} onChange={event => setCountItemNotes(current => ({ ...current, [line.id]: event.target.value }))} placeholder='Optional' /></TableCell></TableRow>)}</TableBody></Table></div>
+            <DataTableShell table={countEntryTable} rowCount={countLines.length} enableRowSelection={false} emptyState='No count items are available.' pageSizeOptions={[10, 25, 50]} />
             <div className='flex flex-wrap justify-between gap-2'><Button variant='outline' disabled={busy} onClick={() => void saveCountLines()}>Save physical counts</Button><Button disabled={busy || countLines.some(line => !line.counted_at)} onClick={() => void perform(async () => { await submitStockCount(selectedCount.id); await refreshCountDetail(selectedCount.id) }, 'Count submitted for independent approval.')}>Submit for approval</Button></div>
           </>}
           {selectedCount.status === 'submitted' && <>
-            <div className='overflow-x-auto'><Table><TableHeader><TableRow><TableHead>Product</TableHead><TableHead>System</TableHead><TableHead>Counted</TableHead><TableHead>Variance</TableHead><TableHead>Note</TableHead></TableRow></TableHeader><TableBody>{countLines.map(line => <TableRow key={line.id}><TableCell><div className='flex items-center gap-3'><ProductImage name={line.product.name} src={line.product.media?.find(media => media.media_type === 'image')?.url} alt={line.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' />{line.product.name}</div></TableCell><TableCell>{qty(line.system_quantity)}</TableCell><TableCell>{qty(line.counted_quantity)}</TableCell><TableCell>{Number(line.difference) > 0 ? '+' : ''}{qty(line.difference)}</TableCell><TableCell>{line.note || '—'}</TableCell></TableRow>)}</TableBody></Table></div>
+            <DataTableShell table={countReviewTable} rowCount={countLines.length} enableRowSelection={false} emptyState='No count items are available.' pageSizeOptions={[10, 25, 50]} />
             {selectedCount.creator?.id === currentUserId ? <Alert><AlertDescription>A different authorized user must approve a count you created.</AlertDescription></Alert> : <div className='flex justify-end'><Button disabled={busy} onClick={() => void perform(async () => { await approveStockCount(selectedCount.id); await refreshCountDetail(selectedCount.id) }, 'Stock count approved; variances posted.')}>Approve count</Button></div>}
           </>}
-          {['approved', 'cancelled'].includes(selectedCount.status) && <Table><TableHeader><TableRow><TableHead>Product</TableHead><TableHead>System</TableHead><TableHead>Counted</TableHead><TableHead>Variance</TableHead></TableRow></TableHeader><TableBody>{countLines.map(line => <TableRow key={line.id}><TableCell><div className='flex items-center gap-3'><ProductImage name={line.product.name} src={line.product.media?.find(media => media.media_type === 'image')?.url} alt={line.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' />{line.product.name}</div></TableCell><TableCell>{qty(line.system_quantity)}</TableCell><TableCell>{qty(line.counted_quantity)}</TableCell><TableCell>{qty(line.difference)}</TableCell></TableRow>)}</TableBody></Table>}
+          {['approved', 'cancelled'].includes(selectedCount.status) && <DataTableShell table={countFinalTable} rowCount={countLines.length} enableRowSelection={false} emptyState='No count items are available.' pageSizeOptions={[10, 25, 50]} />}
           {['draft', 'counting', 'submitted'].includes(selectedCount.status) && <div className='flex justify-end border-t pt-4'><Button variant='ghost' onClick={() => { setCountReason(''); setCountReasonOpen(true) }}>Cancel count</Button></div>}
         </>}
       </DialogContent></Dialog>
@@ -535,9 +751,6 @@ const InventoryPage = () => {
 }
 
 const DataCard = ({ title, description, children }: { title: string; description: string; children: ReactNode }) => <Card><CardHeader><CardTitle>{title}</CardTitle><CardDescription>{description}</CardDescription></CardHeader><CardContent><div className='overflow-x-auto'>{children}</div></CardContent></Card>
-const LoadingRows = ({ cells }: { cells: number }) => <>{Array.from({ length: 5 }, (_, row) => <TableRow key={row}>{Array.from({ length: cells }, (_, cell) => <TableCell key={cell}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>)}</>
-const EmptyRow = ({ colSpan, children }: { colSpan: number; children: ReactNode }) => <TableRow><TableCell colSpan={colSpan} className='py-12 text-center text-muted-foreground'>{children}</TableCell></TableRow>
-const Pagination = ({ page, lastPage, total, loading, onPage }: { page: number; lastPage: number; total: number; loading: boolean; onPage: (page: number) => void }) => <div className='flex items-center justify-between border-t pt-4'><p className='text-sm text-muted-foreground'>{total} records · Page {page} of {lastPage}</p><div className='flex gap-2'><Button size='sm' variant='outline' disabled={page <= 1 || loading} onClick={() => onPage(page - 1)}>Previous</Button><Button size='sm' variant='outline' disabled={page >= lastPage || loading} onClick={() => onPage(page + 1)}>Next</Button></div></div>
 const LocationSelect = ({ value, locations, onChange }: { value: string; locations: StoreLocationRecord[]; onChange: (value: string) => void }) => <Select value={value || 'none'} onValueChange={next => onChange(next && next !== 'none' ? next : '')}><SelectTrigger><SelectValue placeholder='Select location' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='none'>Select location</SelectItem>{locations.map(location => <SelectItem key={location.id} value={String(location.id)}>{location.name}</SelectItem>)}</SelectGroup></SelectContent></Select>
 const ProductSelect = ({ value, products, onChange }: { value: string; products: CatalogProduct[]; onChange: (value: string) => void }) => <Select value={value || 'none'} onValueChange={next => onChange(next && next !== 'none' ? next : '')}><SelectTrigger><SelectValue placeholder='Select product' /></SelectTrigger><SelectContent><SelectGroup><SelectItem value='none'>Select product</SelectItem>{products.map(product => <SelectItem key={product.id} value={String(product.id)}>{product.name} · {product.sku}</SelectItem>)}</SelectGroup></SelectContent></Select>
 

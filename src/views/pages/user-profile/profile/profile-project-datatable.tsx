@@ -4,34 +4,23 @@
 import { useMemo, useState } from 'react'
 
 // Third-party Imports
-import { ChevronLeftIcon, ChevronRightIcon, EllipsisVerticalIcon } from 'lucide-react'
-
 // Type Imports
 import type { ProfileProjectDatatableProps, ProjectDatatable } from '@/types/pages/user-profile-types'
 
 // Component Imports
 import { Avatar, AvatarFallback, AvatarGroup, AvatarGroupCount, AvatarImage } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger
+  DropdownMenuItem
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Pagination, PaginationContent, PaginationEllipsis, PaginationItem } from '@/components/ui/pagination'
 import { Progress } from '@/components/ui/progress'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataTable } from '@/components/shared/data-table-shell'
 
 // Data Imports
 import { db } from '@/fake-db/pages/user-profile'
-
-// Hook Imports
-import { usePagination } from '@/hooks/use-pagination'
 
 // Util Imports
 import { cn } from '@/lib/utils'
@@ -116,243 +105,99 @@ function ProfileProjectDatatable({ className }: ProfileProjectDatatableProps) {
     return filteredProjects.slice(start, start + PAGE_SIZE)
   }, [filteredProjects, safeCurrentPage])
 
-  const showingFrom = totalProjects === 0 ? 0 : (safeCurrentPage - 1) * PAGE_SIZE + 1
-  const showingTo = Math.min(safeCurrentPage * PAGE_SIZE, totalProjects)
-
-  const { pages, showLeftEllipsis, showRightEllipsis } = usePagination({
-    currentPage: safeCurrentPage,
-    totalPages,
-    paginationItemsToDisplay: 2
-  })
-
-  const allSelected = paginatedProjects.length > 0 && paginatedProjects.every(project => selectedIds.has(project.id))
-  const someSelected = paginatedProjects.some(project => selectedIds.has(project.id)) && !allSelected
-
   const handleSearchChange = (value: string) => {
     setSearch(value)
     setCurrentPage(1)
   }
 
-  const handleSelectAll = (checked: boolean) => {
-    if (checked) {
-      setSelectedIds(prev => new Set([...prev, ...paginatedProjects.map(project => project.id)]))
-
-      return
-    }
-
-    setSelectedIds(prev => {
-      const next = new Set(prev)
-
-      paginatedProjects.forEach(project => next.delete(project.id))
-
-      return next
-    })
-  }
-
-  const handleSelectRow = (projectId: string, checked: boolean) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev)
-
-      if (checked) {
-        next.add(projectId)
-      } else {
-        next.delete(projectId)
-      }
-
-      return next
-    })
-  }
-
   return (
     <Card className={cn('w-full py-0', className)}>
-      <div className='w-full'>
-        <div className='border-b'>
-          <div className='flex min-h-17 flex-wrap items-center justify-between gap-3 px-6 py-3'>
+      <DataTable
+        data={paginatedProjects}
+        columns={[
+          {
+            id: 'project',
+            header: 'Project',
+            cell: ({ row }) => (
+              <div className='flex items-center gap-4'>
+                <Avatar className='size-8 rounded-md after:border-none'>
+                  {row.original.logo ? (
+                    <>
+                      <AvatarImage src={row.original.logo} alt={row.original.name} className='rounded-md object-cover dark:hidden' />
+                      <AvatarImage src={row.original.logoDark} alt={row.original.name} className='hidden rounded-md object-cover dark:block' />
+                    </>
+                  ) : null}
+                  <AvatarFallback className={cn('rounded-md text-xs', getProjectLogoColor(row.original.id))}>
+                    {getProjectInitials(row.original.name)}
+                  </AvatarFallback>
+                </Avatar>
+                <div className='flex flex-col gap-1'>
+                  <span>{row.original.name}</span>
+                  <span className='text-muted-foreground text-xs'>{row.original.type}</span>
+                </div>
+              </div>
+            )
+          },
+          { accessorKey: 'leader', header: 'Leader', cell: ({ row }) => <span className='text-muted-foreground'>{row.original.leader}</span> },
+          { id: 'team', header: 'Team', cell: ({ row }) => <ProjectTeamAvatars project={row.original} /> },
+          {
+            accessorKey: 'progress',
+            header: 'Progress',
+            cell: ({ row }) => (
+              <div className='flex items-center gap-3'>
+                <Progress value={row.original.progress} className={cn('w-40 *:data-[slot=progress-track]:h-1.5', getProjectProgressColor(row.original.id))} />
+                <span className='text-muted-foreground'>{row.original.progress}%</span>
+              </div>
+            )
+          }
+        ]}
+        tableOptions={{
+          getRowId: project => project.id,
+          manualPagination: true,
+          pageCount: totalPages,
+          state: {
+            pagination: { pageIndex: safeCurrentPage - 1, pageSize: PAGE_SIZE },
+            rowSelection: Object.fromEntries([...selectedIds].map(id => [id, true]))
+          },
+          onRowSelectionChange: updater => setSelectedIds(previous => {
+            const current = Object.fromEntries([...previous].map(id => [id, true]))
+            const next = typeof updater === 'function' ? updater(current) : updater
+
+            return new Set(Object.entries(next).filter(([, selected]) => selected).map(([id]) => id))
+          })
+        }}
+        toolbarContent={
+          <div className='flex min-w-0 flex-wrap items-center gap-3'>
             <span className='text-base font-medium'>Projects List</span>
-            <div>
-              <Label htmlFor='search-profile-projects' className='sr-only'>
-                Search projects
-              </Label>
-              <Input
-                id='search-profile-projects'
-                value={search}
-                onChange={event => handleSearchChange(event.target.value)}
-                placeholder='Search project'
-                type='text'
-              />
-            </div>
+            <Label htmlFor='search-profile-projects' className='sr-only'>Search projects</Label>
+            <Input
+              id='search-profile-projects'
+              value={search}
+              onChange={event => handleSearchChange(event.target.value)}
+              placeholder='Search project'
+              type='text'
+              className='w-56'
+            />
           </div>
-
-          <Table>
-            <TableHeader>
-              <TableRow className='h-17 border-t'>
-                <TableHead className='text-muted-foreground w-12.5 pl-4'>
-                  <Checkbox
-                    checked={allSelected}
-                    indeterminate={someSelected}
-                    onCheckedChange={value => handleSelectAll(!!value)}
-                    aria-label='Select all projects'
-                  />
-                </TableHead>
-                <TableHead className='text-muted-foreground'>Project</TableHead>
-                <TableHead className='text-muted-foreground'>Leader</TableHead>
-                <TableHead className='text-muted-foreground'>Team</TableHead>
-                <TableHead className='text-muted-foreground'>Progress</TableHead>
-                <TableHead className='text-muted-foreground w-12 px-4 text-right'>Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {paginatedProjects.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className='text-center'>
-                    No projects found
-                  </TableCell>
-                </TableRow>
-              ) : (
-                paginatedProjects.map(project => (
-                  <TableRow key={project.id}>
-                    <TableCell className='w-12.5 pl-4'>
-                      <Checkbox
-                        checked={selectedIds.has(project.id)}
-                        onCheckedChange={value => handleSelectRow(project.id, !!value)}
-                        aria-label={`Select ${project.name}`}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <div className='flex items-center gap-4'>
-                        <Avatar className='size-8 rounded-md after:border-none'>
-                          {project.logo ? (
-                            <>
-                              <AvatarImage
-                                src={project.logo}
-                                alt={project.name}
-                                className='rounded-md object-cover dark:hidden'
-                              />
-                              <AvatarImage
-                                src={project.logoDark}
-                                alt={project.name}
-                                className='hidden rounded-md object-cover dark:block'
-                              />
-                            </>
-                          ) : null}
-                          <AvatarFallback className={cn('rounded-md text-xs', getProjectLogoColor(project.id))}>
-                            {getProjectInitials(project.name)}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div className='flex flex-col gap-1'>
-                          <span>{project.name}</span>
-                          <span className='text-muted-foreground text-xs'>{project.type}</span>
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <span className='text-muted-foreground'>{project.leader}</span>
-                    </TableCell>
-                    <TableCell>
-                      <ProjectTeamAvatars project={project} />
-                    </TableCell>
-                    <TableCell className='w-40'>
-                      <div className='flex items-center gap-3'>
-                        <Progress
-                          value={project.progress}
-                          className={cn('w-40 *:data-[slot=progress-track]:h-1.5', getProjectProgressColor(project.id))}
-                        />
-                        <span className='text-muted-foreground'>{project.progress}%</span>
-                      </div>
-                    </TableCell>
-                    <TableCell className='px-4 text-right'>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={<Button variant='ghost' size='icon' aria-label='Project actions' />}
-                        >
-                          <EllipsisVerticalIcon />
-                          <span className='sr-only'>Menu</span>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align='end'>
-                          <DropdownMenuGroup>
-                            <DropdownMenuItem>Details</DropdownMenuItem>
-                            <DropdownMenuItem>Archive</DropdownMenuItem>
-                            <DropdownMenuItem variant='destructive'>Delete</DropdownMenuItem>
-                          </DropdownMenuGroup>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-
-        {totalProjects > 0 && (
-          <div className='flex items-center justify-between gap-3 px-6 py-4 max-sm:flex-col md:max-lg:flex-col'>
-            <p className='text-muted-foreground text-sm whitespace-nowrap' aria-live='polite'>
-              Showing <span>{showingFrom}</span> to <span>{showingTo}</span> of <span>{totalProjects}</span> entries
-            </p>
-
-            <div>
-              <Pagination>
-                <PaginationContent>
-                  <PaginationItem>
-                    <Button
-                      className='disabled:pointer-events-none disabled:opacity-50'
-                      variant='ghost'
-                      onClick={() => setCurrentPage(safeCurrentPage - 1)}
-                      disabled={safeCurrentPage <= 1}
-                      aria-label='Go to previous page'
-                    >
-                      <ChevronLeftIcon aria-hidden='true' />
-                      Previous
-                    </Button>
-                  </PaginationItem>
-
-                  {showLeftEllipsis && (
-                    <PaginationItem>
-                      <PaginationEllipsis />
-                    </PaginationItem>
-                  )}
-
-                  {pages.map(page => {
-                    const isActive = page === safeCurrentPage
-
-                    return (
-                      <PaginationItem key={page}>
-                        <Button
-                          size='icon'
-                          className={`${!isActive && 'bg-primary/10 text-primary hover:bg-primary/20 focus-visible:ring-primary/20 dark:focus-visible:ring-primary/40'}`}
-                          onClick={() => setCurrentPage(page)}
-                          aria-current={isActive ? 'page' : undefined}
-                        >
-                          {page}
-                        </Button>
-                      </PaginationItem>
-                    )
-                  })}
-
-                  {showRightEllipsis && (
-                    <PaginationItem>
-                      <PaginationEllipsis />
-                    </PaginationItem>
-                  )}
-
-                  <PaginationItem>
-                    <Button
-                      className='disabled:pointer-events-none disabled:opacity-50'
-                      variant='ghost'
-                      onClick={() => setCurrentPage(safeCurrentPage + 1)}
-                      disabled={safeCurrentPage >= totalPages}
-                      aria-label='Go to next page'
-                    >
-                      Next
-                      <ChevronRightIcon aria-hidden='true' />
-                    </Button>
-                  </PaginationItem>
-                </PaginationContent>
-              </Pagination>
-            </div>
-          </div>
+        }
+        pagination={{
+          pageIndex: safeCurrentPage - 1,
+          pageCount: totalPages,
+          pageSize: PAGE_SIZE,
+          rowCount: totalProjects,
+          onPageChange: pageIndex => setCurrentPage(pageIndex + 1)
+        }}
+        renderRowActions={() => (
+          <DropdownMenuGroup>
+            <DropdownMenuItem>Details</DropdownMenuItem>
+            <DropdownMenuItem>Archive</DropdownMenuItem>
+            <DropdownMenuItem variant='destructive'>Delete</DropdownMenuItem>
+          </DropdownMenuGroup>
         )}
-      </div>
+        enableRowSelection
+        emptyState='No projects found.'
+        tableClassName='min-w-[760px]'
+      />
     </Card>
   )
 }

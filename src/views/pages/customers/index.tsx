@@ -1,12 +1,15 @@
 'use client'
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 
+import type { ColumnDef, PaginationState, RowSelectionState, Updater } from '@tanstack/react-table'
+import { getCoreRowModel, useReactTable } from '@tanstack/react-table'
 import { Award, Gift, History, LoaderCircle, Pencil, Plus, RefreshCw, Search, UserRound, Users } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
 import CurrencyAmount from '@/components/shared/currency-amount'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -17,9 +20,9 @@ import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import {
   adjustCustomerLoyalty,
   ApiError,
@@ -66,6 +69,8 @@ const CustomersPage = () => {
   const [tab, setTab] = useState('customers')
   const [customers, setCustomers] = useState<CustomerRecord[]>([])
   const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(25)
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
   const [lastPage, setLastPage] = useState(1)
   const [total, setTotal] = useState(0)
   const [searchInput, setSearchInput] = useState('')
@@ -108,6 +113,7 @@ const CustomersPage = () => {
     const timeout = window.setTimeout(() => {
       setSearch(searchInput.trim())
       setPage(1)
+      setRowSelection({})
     }, 250)
 
     return () => window.clearTimeout(timeout)
@@ -123,7 +129,7 @@ const CustomersPage = () => {
       setError(null)
 
       try {
-        const result = await getCustomers({ page, query: search })
+        const result = await getCustomers({ page, perPage, query: search })
 
         if (!active) return
         setCustomers(result.data)
@@ -139,7 +145,7 @@ const CustomersPage = () => {
     return () => {
       active = false
     }
-  }, [handleError, page, refresh, search])
+  }, [handleError, page, perPage, refresh, search])
 
   useEffect(() => {
     if (tab !== 'program') return
@@ -298,6 +304,63 @@ const CustomersPage = () => {
     if (next === 'program' && !program) setProgramError(null)
   }
 
+  const customerColumns = useMemo<ColumnDef<CustomerRecord>[]>(
+    () => [
+      {
+        accessorKey: 'name',
+        header: 'Customer',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex items-center gap-3'>
+            <span className='flex size-9 items-center justify-center rounded-full bg-muted'>
+              <UserRound aria-hidden='true' />
+            </span>
+            <span className='font-medium'>{row.original.name}</span>
+          </div>
+        )
+      },
+      { accessorKey: 'phone', header: 'Phone', enableSorting: false, cell: ({ row }) => row.original.phone || '—' },
+      { accessorKey: 'email', header: 'Email', enableSorting: false, cell: ({ row }) => row.original.email || '—' },
+      {
+        accessorKey: 'notes',
+        header: 'Notes',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <span className='block max-w-56 truncate text-muted-foreground'>{row.original.notes || '—'}</span>
+        )
+      }
+    ],
+    []
+  )
+
+  const paginationState: PaginationState = { pageIndex: page - 1, pageSize: perPage }
+
+  const handlePaginationChange = (updater: Updater<PaginationState>) => {
+    const nextPagination = typeof updater === 'function' ? updater(paginationState) : updater
+
+    if (nextPagination.pageSize !== perPage) {
+      setPerPage(nextPagination.pageSize)
+      setPage(1)
+      setRowSelection({})
+    } else if (nextPagination.pageIndex !== page - 1) {
+      setPage(nextPagination.pageIndex + 1)
+    }
+  }
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const customerTable = useReactTable({
+    data: customers,
+    columns: customerColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: customer => String(customer.id),
+    enableRowSelection: true,
+    manualPagination: true,
+    pageCount: lastPage,
+    state: { pagination: paginationState, rowSelection },
+    onPaginationChange: handlePaginationChange,
+    onRowSelectionChange: setRowSelection
+  })
+
   return (
     <div className='flex flex-col gap-6 pb-8'>
       <header className='flex flex-wrap items-end justify-between gap-4'>
@@ -337,32 +400,31 @@ const CustomersPage = () => {
               </div>
             </CardHeader>
             <CardContent>
-              <div className='overflow-x-auto'>
-                <Table>
-                  <TableHeader><TableRow><TableHead>Customer</TableHead><TableHead>Phone</TableHead><TableHead>Email</TableHead><TableHead>Notes</TableHead><TableHead className='text-right'>Actions</TableHead></TableRow></TableHeader>
-                  <TableBody>
-                    {loading
-                      ? Array.from({ length: 5 }, (_, row) => <TableRow key={row}>{Array.from({ length: 5 }, (_, cell) => <TableCell key={cell}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>)
-                      : customers.map(customer => (
-                        <TableRow key={customer.id}>
-                          <TableCell><div className='flex items-center gap-3'><span className='flex size-9 items-center justify-center rounded-full bg-muted'><UserRound /></span><span className='font-medium'>{customer.name}</span></div></TableCell>
-                          <TableCell>{customer.phone || '—'}</TableCell>
-                          <TableCell>{customer.email || '—'}</TableCell>
-                          <TableCell><span className='block max-w-56 truncate text-muted-foreground'>{customer.notes || '—'}</span></TableCell>
-                          <TableCell><div className='flex justify-end gap-1'><Button size='sm' variant='ghost' onClick={() => void openCustomer(customer)}>Profile</Button><Button size='icon' variant='ghost' aria-label={`Edit ${customer.name}`} onClick={() => openEditCustomer(customer)}><Pencil /></Button></div></TableCell>
-                        </TableRow>
-                      ))}
-                    {!loading && !customers.length && <TableRow><TableCell colSpan={5} className='py-12 text-center text-muted-foreground'>{search ? 'No customers match your search.' : 'No customers have been added yet.'}</TableCell></TableRow>}
-                  </TableBody>
-                </Table>
-              </div>
-              <div className='mt-4 flex flex-wrap items-center justify-between gap-3'>
-                <p className='text-sm text-muted-foreground'>Page {page} of {lastPage}</p>
-                <div className='flex gap-2'>
-                  <Button size='sm' variant='outline' disabled={page <= 1 || loading} onClick={() => setPage(current => current - 1)}>Previous</Button>
-                  <Button size='sm' variant='outline' disabled={page >= lastPage || loading} onClick={() => setPage(current => current + 1)}>Next</Button>
-                </div>
-              </div>
+              <DataTableShell
+                table={customerTable}
+                loading={loading}
+                emptyState={search ? 'No customers match your search.' : 'No customers have been added yet.'}
+                rowCount={total}
+                renderRowActions={row => (
+                  <>
+                    <DropdownMenuItem onClick={() => void openCustomer(row.original)}>View profile</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => openEditCustomer(row.original)}>Edit customer</DropdownMenuItem>
+                  </>
+                )}
+                pagination={{
+                  pageIndex: page - 1,
+                  pageCount: lastPage,
+                  pageSize: perPage,
+                  rowCount: total,
+                  onPageChange: pageIndex => setPage(pageIndex + 1),
+                  onPageSizeChange: nextPageSize => {
+                    setPerPage(nextPageSize)
+                    setPage(1)
+                    setRowSelection({})
+                  }
+                }}
+                pageSizeOptions={[10, 25, 50, 100]}
+              />
             </CardContent>
           </Card>
         </TabsContent>

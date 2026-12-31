@@ -5,9 +5,11 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { useRouter } from 'next/navigation'
 import { Building2, Check, ClipboardList, Clock3, LogOut, PackageCheck, RefreshCw, Truck } from 'lucide-react'
 import { toast } from 'sonner'
+import { getCoreRowModel, getPaginationRowModel, getSortedRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
 
 import ProductImage from '@/components/product-image'
 import CurrencyAmount from '@/components/shared/currency-amount'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,7 +18,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { Toaster } from '@/components/ui/sonner'
@@ -103,20 +104,19 @@ const SupplierPortalDashboard = () => {
 
   useEffect(() => {
     // The portal loads its authenticated snapshot after mount and redirects when the session is missing.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load()
   }, [load, refresh])
 
   const activeOrders = useMemo(() => orders.filter(order => ['ordered', 'partially_received'].includes(order.status)), [orders])
   const pendingOrders = useMemo(() => activeOrders.filter(order => order.supplier_response_status === 'pending'), [activeOrders])
 
-  const openOrder = (order: SupplierPortalOrder) => {
+  const openOrder = useCallback((order: SupplierPortalOrder) => {
     setSelectedOrder(order)
     setExpectedAt(order.supplier_expected_at ?? '')
     setNote(order.supplier_response_note ?? '')
     setTrackingReference(order.supplier_tracking_reference ?? '')
     setDetailOpen(true)
-  }
+  }, [])
 
   const replaceOrder = (order: SupplierPortalOrder) => {
     setOrders(current => current.map(item => item.id === order.id ? order : item))
@@ -196,6 +196,122 @@ const SupplierPortalDashboard = () => {
     }
   }
 
+  const orderColumns = useMemo<ColumnDef<SupplierPortalOrder>[]>(() => [
+    {
+      accessorKey: 'order_number',
+      header: 'Order',
+      cell: ({ row }) => (
+        <div className='flex flex-col gap-1'>
+          <span className='font-medium'>{row.original.order_number}</span>
+          <span className='text-xs text-muted-foreground'>
+            {row.original.ordered_at ? new Date(row.original.ordered_at).toLocaleDateString('en-GH') : 'Not sent'}
+          </span>
+        </div>
+      )
+    },
+    {
+      id: 'items',
+      header: 'Items',
+      accessorFn: order => order.items.length,
+      cell: ({ row }) => `${row.original.items.length} item${row.original.items.length === 1 ? '' : 's'}`
+    },
+    {
+      accessorKey: 'status',
+      header: 'Order status',
+      cell: ({ row }) => <Badge variant='outline'>{orderStatusLabels[row.original.status]}</Badge>
+    },
+    {
+      accessorKey: 'supplier_response_status',
+      header: 'Your update',
+      cell: ({ row }) => (
+        <Badge variant={responseVariant(row.original.supplier_response_status)}>
+          {responseLabels[row.original.supplier_response_status]}
+        </Badge>
+      )
+    },
+    {
+      accessorKey: 'supplier_expected_at',
+      header: 'Expected delivery',
+      cell: ({ row }) => row.original.supplier_expected_at ?? '—'
+    },
+    {
+      accessorKey: 'total',
+      header: 'Total',
+      cell: ({ row }) => currency(row.original.total, row.original.currency)
+    },
+    {
+      id: 'actions',
+      header: '',
+      enableHiding: false,
+      cell: ({ row }) => (
+        <Button size='sm' variant='outline' onClick={() => openOrder(row.original)}>Review</Button>
+      )
+    }
+  ], [openOrder])
+
+  const orderTable = useReactTable({
+    data: orders,
+    columns: orderColumns,
+    getRowId: order => String(order.id),
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    initialState: { pagination: { pageSize: 10 } }
+  })
+
+  const detailColumns = useMemo<ColumnDef<SupplierPortalOrder['items'][number]>[]>(() => [
+    {
+      id: 'product',
+      header: 'Product',
+      cell: ({ row }) => (
+        <div className='flex items-center gap-2'>
+          <ProductImage
+            name={row.original.product.name}
+            src={row.original.product.media?.find(media => media.media_type === 'image')?.url}
+            alt={row.original.product.media?.find(media => media.media_type === 'image')?.alt_text}
+            className='size-9 rounded'
+            iconClassName='size-4'
+          />
+          {row.original.product.name}
+        </div>
+      )
+    },
+    {
+      id: 'sku',
+      header: 'SKU',
+      accessorFn: item => item.variant?.sku ?? item.product.sku
+    },
+    {
+      accessorKey: 'quantity_ordered',
+      header: 'Ordered',
+      cell: ({ row }) => `${row.original.quantity_ordered} ${row.original.product.unit}`
+    },
+    {
+      accessorKey: 'quantity_received',
+      header: 'Received'
+    },
+    {
+      accessorKey: 'unit_cost',
+      header: 'Unit cost',
+      cell: ({ row }) => currency(row.original.unit_cost, selectedOrder?.currency ?? 'GHS')
+    },
+    {
+      accessorKey: 'line_total',
+      header: 'Amount',
+      cell: ({ row }) => currency(row.original.line_total, selectedOrder?.currency ?? 'GHS')
+    }
+  ], [selectedOrder?.currency])
+
+  const detailTable = useReactTable({
+    data: selectedOrder?.items ?? [],
+    columns: detailColumns,
+    getRowId: item => String(item.id),
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    initialState: { pagination: { pageSize: 10 } }
+  })
+
   if (loading) {
     return <main className='mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-5 px-4 py-8'><Skeleton className='h-20' /><div className='grid gap-4 md:grid-cols-3'><Skeleton className='h-28' /><Skeleton className='h-28' /><Skeleton className='h-28' /></div><Skeleton className='h-96' /></main>
   }
@@ -230,32 +346,15 @@ const SupplierPortalDashboard = () => {
           <Card>
             <CardHeader><CardTitle>Purchase orders</CardTitle><CardDescription>Review requests, confirm availability, and send shipment updates to the store.</CardDescription></CardHeader>
             <CardContent>
-              {orders.length ? (
-                <div className='overflow-x-auto'>
-                  <Table>
-                    <TableHeader><TableRow><TableHead>Order</TableHead><TableHead>Items</TableHead><TableHead>Order status</TableHead><TableHead>Your update</TableHead><TableHead>Expected delivery</TableHead><TableHead>Total</TableHead><TableHead /></TableRow></TableHeader>
-                    <TableBody>
-                      {orders.map(order => (
-                        <TableRow key={order.id}>
-                          <TableCell><div className='flex flex-col gap-1'><span className='font-medium'>{order.order_number}</span><span className='text-xs text-muted-foreground'>{order.ordered_at ? new Date(order.ordered_at).toLocaleDateString('en-GH') : 'Not sent'}</span></div></TableCell>
-                          <TableCell>{order.items.length} item{order.items.length === 1 ? '' : 's'}</TableCell>
-                          <TableCell><Badge variant='outline'>{orderStatusLabels[order.status]}</Badge></TableCell>
-                          <TableCell><Badge variant={responseVariant(order.supplier_response_status)}>{responseLabels[order.supplier_response_status]}</Badge></TableCell>
-                          <TableCell>{order.supplier_expected_at ?? '—'}</TableCell>
-                          <TableCell>{currency(order.total, order.currency)}</TableCell>
-                          <TableCell><Button size='sm' variant='outline' onClick={() => openOrder(order)}>Review</Button></TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              ) : (
-                <div className='rounded-lg border border-dashed px-6 py-12 text-center'>
-                  <Truck className='mx-auto mb-3 size-8 text-muted-foreground' />
-                  <p className='font-medium'>No purchase orders yet</p>
-                  <p className='mt-1 text-sm text-muted-foreground'>Orders sent by the store will appear here.</p>
-                </div>
-              )}
+              <DataTableShell
+                table={orderTable}
+                loading={loading}
+                enableRowSelection={false}
+                emptyState='No purchase orders yet. Orders sent by the store will appear here.'
+                tableClassName='min-w-[760px]'
+                getHeaderCellProps={header => ({ className: header.column.id === 'total' ? 'text-right' : undefined })}
+                getBodyCellProps={cell => ({ className: cell.column.id === 'total' ? 'text-right' : undefined })}
+              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -282,12 +381,12 @@ const SupplierPortalDashboard = () => {
                 <div><p className='text-sm text-muted-foreground'>Order total</p><p className='text-xl font-semibold'>{currency(selectedOrder.total, selectedOrder.currency)}</p></div>
                 <div className='flex gap-2'><Badge variant='outline'>{orderStatusLabels[selectedOrder.status]}</Badge><Badge variant={responseVariant(selectedOrder.supplier_response_status)}>{responseLabels[selectedOrder.supplier_response_status]}</Badge></div>
               </div>
-              <div className='overflow-x-auto'>
-                <Table>
-                  <TableHeader><TableRow><TableHead>Product</TableHead><TableHead>SKU</TableHead><TableHead>Ordered</TableHead><TableHead>Received</TableHead><TableHead>Unit cost</TableHead><TableHead>Amount</TableHead></TableRow></TableHeader>
-                  <TableBody>{selectedOrder.items.map(item => <TableRow key={item.id}><TableCell><div className='flex items-center gap-2'><ProductImage name={item.product.name} src={item.product.media?.find(media => media.media_type === 'image')?.url} alt={item.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-9 rounded' iconClassName='size-4' />{item.product.name}</div></TableCell><TableCell>{item.variant?.sku ?? item.product.sku}</TableCell><TableCell>{item.quantity_ordered} {item.product.unit}</TableCell><TableCell>{item.quantity_received}</TableCell><TableCell>{currency(item.unit_cost, selectedOrder.currency)}</TableCell><TableCell>{currency(item.line_total, selectedOrder.currency)}</TableCell></TableRow>)}</TableBody>
-                </Table>
-              </div>
+              <DataTableShell
+                table={detailTable}
+                enableRowSelection={false}
+                emptyState='No products are attached to this order.'
+                tableClassName='min-w-[640px]'
+              />
               {selectedOrder.notes && <div className='rounded-md bg-muted/50 p-3 text-sm'><span className='font-medium'>Store note: </span>{selectedOrder.notes}</div>}
               {selectedOrder.supplier_response_status === 'pending' && (
                 <FieldGroup className='gap-3 rounded-md border p-4'>

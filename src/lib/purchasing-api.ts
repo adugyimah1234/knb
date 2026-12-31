@@ -94,8 +94,8 @@ export type SupplierPortalInvitation = {
   expires_at: string
 }
 
-export const getSuppliers = (page = 1, query = '') => {
-  const search = new URLSearchParams({ page: String(page), per_page: '50' })
+export const getSuppliers = (page = 1, query = '', perPage = 50) => {
+  const search = new URLSearchParams({ page: String(page), per_page: String(perPage) })
 
   if (query.trim()) search.set('q', query.trim())
 
@@ -117,8 +117,8 @@ export const updateSupplierPortalAccess = (id: number, isActive: boolean) =>
     body: JSON.stringify({ is_active: isActive }),
   })
 
-export const getPurchaseOrders = (page = 1, status: PurchaseOrderStatus | '' = '') => {
-  const search = new URLSearchParams({ page: String(page), per_page: '25' })
+export const getPurchaseOrders = (page = 1, status: PurchaseOrderStatus | '' = '', perPage = 25) => {
+  const search = new URLSearchParams({ page: String(page), per_page: String(perPage) })
 
   if (status) search.set('status', status)
 

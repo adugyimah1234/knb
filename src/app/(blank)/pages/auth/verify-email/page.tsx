@@ -1,7 +1,5 @@
-import VerifyEmail from '@/views/pages/auth/verify-email'
+import { redirect } from 'next/navigation'
 
-const VerifyEmailPage = () => {
-  return <VerifyEmail />
-}
+const VerifyEmailPage = () => redirect('/pages/auth/login')
 
 export default VerifyEmailPage

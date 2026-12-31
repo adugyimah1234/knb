@@ -13,7 +13,7 @@ import type { AppUser, UserNotificationSetting } from '@/types/apps/user-types'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataTable } from '@/components/shared/data-table-shell'
 
 type NotificationChannel = keyof Pick<UserNotificationSetting, 'email' | 'browser' | 'app'>
 
@@ -37,70 +37,59 @@ export function NotificationsTab({ user }: NotificationsTabProps) {
         </p>
       </CardHeader>
       <CardContent className='px-0 pb-0'>
-        <Table>
-          <TableHeader>
-            <TableRow className='hover:bg-transparent'>
-              <TableHead className='text-muted-foreground pl-6'>Type</TableHead>
-              <TableHead className='text-muted-foreground text-center'>
-                <div className='flex items-center justify-center gap-1.5'>
-                  <MailIcon className='size-4' />
-                  Email
+        <DataTable
+          data={settings}
+          columns={[
+            {
+              accessorKey: 'title',
+              header: 'Type',
+              cell: ({ row }) => (
+                <div>
+                  <p className='font-medium'>{row.original.title}</p>
+                  <p className='text-sm text-muted-foreground'>{row.original.description}</p>
                 </div>
-              </TableHead>
-              <TableHead className='text-muted-foreground text-center'>
-                <div className='flex items-center justify-center gap-1.5'>
-                  <MonitorIcon className='size-4' />
-                  Browser
-                </div>
-              </TableHead>
-              <TableHead className='text-muted-foreground pr-6 text-center'>
-                <div className='flex items-center justify-center gap-1.5'>
-                  <SmartphoneIcon className='size-4' />
-                  App
-                </div>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {settings.length === 0 ? (
-              <TableRow className='hover:bg-transparent'>
-                <TableCell colSpan={4} className='text-muted-foreground py-8 text-center text-sm'>
-                  No notification settings found.
-                </TableCell>
-              </TableRow>
-            ) : (
-              settings.map(setting => (
-                <TableRow key={setting.id}>
-                  <TableCell className='pl-6'>
-                    <p className='font-medium'>{setting.title}</p>
-                    <p className='text-muted-foreground text-sm'>{setting.description}</p>
-                  </TableCell>
-                  <TableCell className='text-center'>
-                    <Switch
-                      checked={setting.email}
-                      onCheckedChange={value => handleToggle(setting.id, 'email', value)}
-                      aria-label={`${setting.title} email notifications`}
-                    />
-                  </TableCell>
-                  <TableCell className='text-center'>
-                    <Switch
-                      checked={setting.browser}
-                      onCheckedChange={value => handleToggle(setting.id, 'browser', value)}
-                      aria-label={`${setting.title} browser notifications`}
-                    />
-                  </TableCell>
-                  <TableCell className='pr-6 text-center'>
-                    <Switch
-                      checked={setting.app}
-                      onCheckedChange={value => handleToggle(setting.id, 'app', value)}
-                      aria-label={`${setting.title} app notifications`}
-                    />
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+              )
+            },
+            {
+              accessorKey: 'email',
+              header: () => <div className='flex items-center justify-center gap-1.5'><MailIcon className='size-4' />Email</div>,
+              cell: ({ row }) => (
+                <Switch
+                  checked={row.original.email}
+                  onCheckedChange={value => handleToggle(row.original.id, 'email', value)}
+                  aria-label={`${row.original.title} email notifications`}
+                />
+              )
+            },
+            {
+              accessorKey: 'browser',
+              header: () => <div className='flex items-center justify-center gap-1.5'><MonitorIcon className='size-4' />Browser</div>,
+              cell: ({ row }) => (
+                <Switch
+                  checked={row.original.browser}
+                  onCheckedChange={value => handleToggle(row.original.id, 'browser', value)}
+                  aria-label={`${row.original.title} browser notifications`}
+                />
+              )
+            },
+            {
+              accessorKey: 'app',
+              header: () => <div className='flex items-center justify-center gap-1.5'><SmartphoneIcon className='size-4' />App</div>,
+              cell: ({ row }) => (
+                <Switch
+                  checked={row.original.app}
+                  onCheckedChange={value => handleToggle(row.original.id, 'app', value)}
+                  aria-label={`${row.original.title} app notifications`}
+                />
+              )
+            }
+          ]}
+          tableOptions={{ getRowId: setting => setting.id }}
+          enableRowSelection={false}
+          emptyState='No notification settings found.'
+          getHeaderCellProps={header => ({ className: header.column.id !== 'title' ? 'text-center' : undefined })}
+          getBodyCellProps={cell => ({ className: cell.column.id !== 'title' ? 'text-center' : undefined })}
+        />
         <div className='flex justify-end border-t px-6 py-4'>
           <Button>Save Changes</Button>
         </div>

@@ -1,8 +1,5 @@
-// Component Imports
-import MailApp from '@/views/apps/mail'
+import { redirect } from 'next/navigation'
 
-const MailPage = () => {
-  return <MailApp />
-}
+const MailPage = () => redirect('/settings')
 
 export default MailPage

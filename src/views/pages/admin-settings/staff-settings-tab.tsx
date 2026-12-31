@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 
-import { BadgePlus, LoaderCircle, Pencil, Plus, Search, UserRound, UserRoundCheck } from 'lucide-react'
+import type { ColumnDef } from '@tanstack/react-table'
+import { getCoreRowModel, getPaginationRowModel, useReactTable } from '@tanstack/react-table'
+import { BadgePlus, LoaderCircle, Plus, Search, UserRound, UserRoundCheck } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
@@ -23,14 +26,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import {
   createAdminStaff,
   createEmployeeProfile,
@@ -159,7 +155,7 @@ const StaffSettingsTab = () => {
 
   useEffect(() => {
     // Load asynchronously on mount; state updates follow the API responses.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     void loadData()
   }, [loadData])
 
@@ -291,7 +287,7 @@ const StaffSettingsTab = () => {
     }
   }
 
-  const toggleStaffActive = async (user: StaffUser, isActive: boolean) => {
+  const toggleStaffActive = useCallback(async (user: StaffUser, isActive: boolean) => {
     try {
       await updateAdminStaff(user.id, { is_active: isActive })
       toast.success(isActive ? `${user.name} account activated.` : `${user.name} account deactivated.`)
@@ -299,7 +295,80 @@ const StaffSettingsTab = () => {
     } catch (error) {
       toast.error(getErrorMessage(error))
     }
-  }
+  }, [loadData])
+
+  const staffColumns = useMemo<ColumnDef<StaffUser>[]>(
+    () => [
+      {
+        accessorKey: 'name',
+        header: 'Staff member',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <>
+            <div className='font-medium'>{row.original.name}</div>
+            <div className='text-muted-foreground text-xs'>{row.original.email}</div>
+            {row.original.phone && <div className='text-muted-foreground text-xs'>{row.original.phone}</div>}
+          </>
+        )
+      },
+      {
+        id: 'employee',
+        header: 'Employee details',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const employee = employeeByUserId.get(row.original.id)
+
+          return (
+            <>
+              <div>{employee?.job_title || 'Employee profile'}</div>
+              <div className='text-muted-foreground text-xs'>
+                {employee?.employee_number || 'No employee number'}
+                {employee?.department?.name ? ` - ${employee.department.name}` : ''}
+              </div>
+            </>
+          )
+        }
+      },
+      {
+        accessorKey: 'roles',
+        header: 'Access',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex max-w-64 flex-wrap gap-1'>
+            {row.original.roles.length
+              ? row.original.roles.map(role => <Badge key={role.id} variant='secondary'>{role.name}</Badge>)
+              : <Badge variant='outline'>{row.original.role}</Badge>}
+          </div>
+        )
+      },
+      {
+        accessorKey: 'is_active',
+        header: 'Status',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex items-center gap-2'>
+            <Switch
+              aria-label={`${row.original.is_active ? 'Deactivate' : 'Activate'} ${row.original.name}`}
+              checked={row.original.is_active}
+              disabled={row.original.id === currentUserId}
+              onCheckedChange={checked => void toggleStaffActive(row.original, Boolean(checked))}
+            />
+            <Badge variant={row.original.is_active ? 'default' : 'outline'}>{row.original.is_active ? 'Active' : 'Inactive'}</Badge>
+          </div>
+        )
+      }
+    ],
+    [currentUserId, employeeByUserId, toggleStaffActive]
+  )
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const staffTable = useReactTable({
+    data: visibleStaff,
+    columns: staffColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getRowId: user => String(user.id)
+  })
 
   if (isLoading) {
     return (
@@ -362,89 +431,20 @@ const StaffSettingsTab = () => {
                 />
               </div>
             </Field>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Staff member</TableHead>
-                  <TableHead>Employee details</TableHead>
-                  <TableHead>Access</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className='text-right'>Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visibleStaff.map(user => {
-                  const employee = employeeByUserId.get(user.id)
-
-                  return (
-                    <TableRow key={user.id}>
-                      <TableCell>
-                        <div className='font-medium'>{user.name}</div>
-                        <div className='text-muted-foreground text-xs'>{user.email}</div>
-                        {user.phone && <div className='text-muted-foreground text-xs'>{user.phone}</div>}
-                      </TableCell>
-                      <TableCell>
-                        <div>{employee?.job_title || 'Employee profile'}</div>
-                        <div className='text-muted-foreground text-xs'>
-                          {employee?.employee_number || 'No employee number'}
-                          {employee?.department?.name ? ` - ${employee.department.name}` : ''}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className='flex max-w-64 flex-wrap gap-1'>
-                          {user.roles.length
-                            ? user.roles.map(role => (
-                                <Badge key={role.id} variant='secondary'>
-                                  {role.name}
-                                </Badge>
-                              ))
-                            : <Badge variant='outline'>{user.role}</Badge>}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={user.is_active ? 'default' : 'outline'}>
-                          {user.is_active ? 'Active' : 'Inactive'}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div className='flex items-center justify-end gap-3'>
-                          <Switch
-                            aria-label={`${user.is_active ? 'Deactivate' : 'Activate'} ${user.name}`}
-                            checked={user.is_active}
-                            disabled={user.id === currentUserId}
-                            onCheckedChange={checked => void toggleStaffActive(user, Boolean(checked))}
-                          />
-                          <Button variant='outline' size='sm' onClick={() => openEditStaff(user)}>
-                            <Pencil data-icon='inline-start' />
-                            Edit
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-                {!visibleStaff.length && (
-                  <TableRow>
-                    <TableCell colSpan={5} className='py-10 text-center'>
-                      <div className='flex flex-col items-center gap-2'>
-                        <UserRound className='text-muted-foreground size-5' />
-                        <span className='font-medium'>{search ? 'No matching staff' : 'No staff accounts yet'}</span>
-                        {!search && (
-                          <Button variant='link' onClick={openNewStaff}>
-                            <BadgePlus data-icon='inline-start' />
-                            Add your first staff member
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-            <p className='text-muted-foreground text-xs'>
-              Showing {visibleStaff.length} of {staff.length} staff accounts.
-            </p>
-          </CardContent>
+            <DataTableShell
+              table={staffTable}
+              rowCount={visibleStaff.length}
+              toolbarContent={<span className='text-sm text-muted-foreground'>Showing {visibleStaff.length} of {staff.length} staff accounts.</span>}
+              emptyState={(
+                <div className='flex flex-col items-center gap-2'>
+                  <UserRound className='text-muted-foreground size-5' />
+                  <span className='font-medium'>{search ? 'No matching staff' : 'No staff accounts yet'}</span>
+                  {!search && <Button variant='link' onClick={openNewStaff}><BadgePlus data-icon='inline-start' />Add your first staff member</Button>}
+                </div>
+              )}
+              renderRowActions={row => <DropdownMenuItem onClick={() => openEditStaff(row.original)}>Edit staff member</DropdownMenuItem>}
+            />
+            </CardContent>
         </Card>
       </div>
 

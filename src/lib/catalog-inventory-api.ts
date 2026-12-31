@@ -203,6 +203,7 @@ export const getProducts = (options: {
   perPage?: number
   query?: string
   activeOnly?: boolean
+  isActive?: boolean
   categoryId?: number
   brandId?: number
   productType?: string
@@ -215,6 +216,7 @@ export const getProducts = (options: {
   })
 
   if (options.query?.trim()) search.set('q', options.query.trim())
+  if (options.isActive !== undefined) search.set('is_active', options.isActive ? '1' : '0')
   if (options.categoryId) search.set('category_id', String(options.categoryId))
   if (options.brandId) search.set('brand_id', String(options.brandId))
   if (options.productType) search.set('product_type', options.productType)
@@ -364,19 +366,19 @@ export const updateProductVariant = (
 ) =>
   apiRequest<ProductVariant>(`/products/${productId}/variants/${variantId}`, { method: 'PATCH', body: JSON.stringify(payload) })
 
-const queryPage = (page: number, storeLocationId?: number | '') => {
-  const params = new URLSearchParams({ page: String(page), per_page: '50' })
+const queryPage = (page: number, storeLocationId?: number | '', perPage = 50) => {
+  const params = new URLSearchParams({ page: String(page), per_page: String(perPage) })
 
   if (storeLocationId) params.set('store_location_id', String(storeLocationId))
 
   return params.toString()
 }
 
-export const getInventoryStock = (page = 1, storeLocationId?: number | '') =>
-  apiRequest<PaginatedData<InventoryStock>>(`/inventory/stock?${queryPage(page, storeLocationId)}&include_variants=1`)
+export const getInventoryStock = (page = 1, storeLocationId?: number | '', perPage = 50) =>
+  apiRequest<PaginatedData<InventoryStock>>(`/inventory/stock?${queryPage(page, storeLocationId, perPage)}&include_variants=1`)
 
-export const getInventoryMovements = (page = 1, storeLocationId?: number | '') =>
-  apiRequest<PaginatedData<InventoryMovement>>(`/inventory/movements?${queryPage(page, storeLocationId)}`)
+export const getInventoryMovements = (page = 1, storeLocationId?: number | '', perPage = 50) =>
+  apiRequest<PaginatedData<InventoryMovement>>(`/inventory/movements?${queryPage(page, storeLocationId, perPage)}`)
 
 export const createInventoryAdjustment = (payload: {
   product_id: number
@@ -388,8 +390,8 @@ export const createInventoryAdjustment = (payload: {
 }) =>
   apiRequest<InventoryMovement>('/inventory/adjustments', { method: 'POST', body: JSON.stringify(payload) })
 
-export const getInventoryTransfers = (page = 1, storeLocationId?: number | '') =>
-  apiRequest<PaginatedData<InventoryTransfer>>(`/inventory/transfers?${queryPage(page, storeLocationId)}`)
+export const getInventoryTransfers = (page = 1, storeLocationId?: number | '', perPage = 50) =>
+  apiRequest<PaginatedData<InventoryTransfer>>(`/inventory/transfers?${queryPage(page, storeLocationId, perPage)}`)
 
 export const createInventoryTransfer = (payload: {
   from_location_id: number
@@ -419,8 +421,8 @@ export const receiveInventoryTransfer = (
 export const cancelInventoryTransfer = (id: number, reason: string) =>
   apiRequest<InventoryTransfer>(`/inventory/transfers/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) })
 
-export const getStockCounts = (page = 1, storeLocationId?: number | '') =>
-  apiRequest<PaginatedData<StockCount>>(`/inventory/stock-counts?${queryPage(page, storeLocationId)}`)
+export const getStockCounts = (page = 1, storeLocationId?: number | '', perPage = 50) =>
+  apiRequest<PaginatedData<StockCount>>(`/inventory/stock-counts?${queryPage(page, storeLocationId, perPage)}`)
 
 export const createStockCount = (payload: {
   store_location_id: number

@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 
-import { LoaderCircle, Pencil, Plus, ShieldCheck } from 'lucide-react'
+import type { ColumnDef } from '@tanstack/react-table'
+import { getCoreRowModel, getPaginationRowModel, useReactTable } from '@tanstack/react-table'
+import { LoaderCircle, Plus, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
@@ -22,14 +25,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSet, FieldLegend 
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Textarea } from '@/components/ui/textarea'
 import {
   createAdminRole,
@@ -94,7 +90,7 @@ const AccessSettingsTab = () => {
 
   useEffect(() => {
     // Load asynchronously on mount; state updates follow the API responses.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     void loadData()
   }, [loadData])
 
@@ -102,6 +98,25 @@ const AccessSettingsTab = () => {
     () => new Map(roles.map(role => [role.id, role.permissions.length])),
     [roles]
   )
+
+  const roleColumns = useMemo<ColumnDef<RoleRecord>[]>(
+    () => [
+      { accessorKey: 'name', header: 'Role', enableSorting: false, cell: ({ row }) => <div><div className='font-medium'>{row.original.name}</div><div className='text-muted-foreground text-xs'>{row.original.slug}</div></div> },
+      { accessorKey: 'is_system', header: 'Type', enableSorting: false, cell: ({ row }) => <Badge variant={row.original.is_system ? 'secondary' : 'outline'}>{row.original.is_system ? 'Built in' : 'Custom'}</Badge> },
+      { id: 'permissions', header: 'Permissions', enableSorting: false, cell: ({ row }) => permissionCountByRole.get(row.original.id) ?? 0 },
+      { accessorKey: 'description', header: 'Description', enableSorting: false, cell: ({ row }) => <span className='block max-w-72 truncate text-muted-foreground'>{row.original.description || 'No description'}</span> }
+    ],
+    [permissionCountByRole]
+  )
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const roleTable = useReactTable({
+    data: roles,
+    columns: roleColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getRowId: role => String(role.id)
+  })
 
   const openNewRole = () => {
     setEditingRole(null)
@@ -233,50 +248,13 @@ const AccessSettingsTab = () => {
                 broad access; grant it only to trusted administrators.
               </AlertDescription>
             </Alert>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Role</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Permissions</TableHead>
-                  <TableHead>Description</TableHead>
-                  <TableHead className='text-right'>Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {roles.map(role => (
-                  <TableRow key={role.id}>
-                    <TableCell>
-                      <div className='font-medium'>{role.name}</div>
-                      <div className='text-muted-foreground text-xs'>{role.slug}</div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={role.is_system ? 'secondary' : 'outline'}>
-                        {role.is_system ? 'Built in' : 'Custom'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{permissionCountByRole.get(role.id) ?? 0}</TableCell>
-                    <TableCell className='max-w-72 truncate text-muted-foreground'>
-                      {role.description || 'No description'}
-                    </TableCell>
-                    <TableCell className='text-right'>
-                      <Button variant='outline' size='sm' onClick={() => openEditRole(role)}>
-                        <Pencil data-icon='inline-start' />
-                        Configure
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {!roles.length && (
-                  <TableRow>
-                    <TableCell colSpan={5} className='py-8 text-center text-muted-foreground'>
-                      No roles are available. Run the backend RBAC seeder to create the built-in roles.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
+            <DataTableShell
+              table={roleTable}
+              rowCount={roles.length}
+              emptyState='No roles are available. Run the backend RBAC seeder to create the built-in roles.'
+              renderRowActions={row => <DropdownMenuItem onClick={() => openEditRole(row.original)}>Configure role</DropdownMenuItem>}
+            />
+            </CardContent>
         </Card>
 
         <Card>

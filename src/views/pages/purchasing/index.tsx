@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 
-import { Building2, Copy, Eye, FileText, Plus, RefreshCw, Search, Send, Truck, UserRoundPlus } from 'lucide-react'
+import type { ColumnDef } from '@tanstack/react-table'
+import { getCoreRowModel, useReactTable } from '@tanstack/react-table'
+import { Building2, Copy, FileText, Plus, RefreshCw, Search, Send, Truck } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
 import CurrencyAmount from '@/components/shared/currency-amount'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -17,9 +20,9 @@ import { Field, FieldGroup, FieldLabel, FieldSet, FieldLegend } from '@/componen
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { ApiError, clearAccessToken, getAccessToken } from '@/lib/retail-api'
 import { getAllProducts, getProductVariants, type CatalogProduct, type ProductVariant } from '@/lib/catalog-inventory-api'
 import { getAdminLocations, type StoreLocationRecord } from '@/lib/admin-settings-api'
@@ -35,6 +38,7 @@ import {
   updateSupplier,
   updateSupplierPortalAccess,
   type PurchaseOrderRecord,
+  type PurchaseOrderItem,
   type PurchaseOrderStatus,
   type SupplierPortalInvitation,
   type SupplierPayload,
@@ -103,6 +107,7 @@ const PurchasingPage = () => {
   const [tab, setTab] = useState('orders')
   const [suppliers, setSuppliers] = useState<SupplierRecord[]>([])
   const [supplierPage, setSupplierPage] = useState(1)
+  const [supplierPerPage, setSupplierPerPage] = useState(50)
   const [supplierLastPage, setSupplierLastPage] = useState(1)
   const [supplierTotal, setSupplierTotal] = useState(0)
   const [supplierSearchInput, setSupplierSearchInput] = useState('')
@@ -116,6 +121,7 @@ const PurchasingPage = () => {
 
   const [orders, setOrders] = useState<PurchaseOrderRecord[]>([])
   const [orderPage, setOrderPage] = useState(1)
+  const [orderPerPage, setOrderPerPage] = useState(25)
   const [orderLastPage, setOrderLastPage] = useState(1)
   const [orderTotal, setOrderTotal] = useState(0)
   const [statusFilter, setStatusFilter] = useState<PurchaseOrderStatus | ''>('')
@@ -205,7 +211,7 @@ const PurchasingPage = () => {
       setSupplierLoading(true)
 
       try {
-        const result = await getSuppliers(supplierPage, supplierSearch)
+        const result = await getSuppliers(supplierPage, supplierSearch, supplierPerPage)
 
         if (!active) return
 
@@ -224,7 +230,7 @@ const PurchasingPage = () => {
     return () => {
       active = false
     }
-  }, [handleError, refresh, supplierPage, supplierSearch])
+  }, [handleError, refresh, supplierPage, supplierPerPage, supplierSearch])
 
   useEffect(() => {
     let active = true
@@ -234,7 +240,7 @@ const PurchasingPage = () => {
       setError(null)
 
       try {
-        const result = await getPurchaseOrders(orderPage, statusFilter)
+        const result = await getPurchaseOrders(orderPage, statusFilter, orderPerPage)
 
         if (!active) return
 
@@ -256,7 +262,7 @@ const PurchasingPage = () => {
     return () => {
       active = false
     }
-  }, [handleError, orderPage, refresh, statusFilter])
+  }, [handleError, orderPage, orderPerPage, refresh, statusFilter])
 
   const resetSupplierDraft = () => {
     setEditingSupplier(null)
@@ -264,7 +270,7 @@ const PurchasingPage = () => {
     setSupplierDialogOpen(true)
   }
 
-  const editSupplier = (supplier: SupplierRecord) => {
+  const editSupplier = useCallback((supplier: SupplierRecord) => {
     setEditingSupplier(supplier)
     setSupplierDraft({
       name: supplier.name,
@@ -275,7 +281,7 @@ const PurchasingPage = () => {
       tax_id: supplier.tax_id ?? '',
     })
     setSupplierDialogOpen(true)
-  }
+  }, [])
 
   const saveSupplier = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -308,7 +314,7 @@ const PurchasingPage = () => {
     }
   }
 
-  const invitePortalAccount = async (supplier: SupplierRecord) => {
+  const invitePortalAccount = useCallback(async (supplier: SupplierRecord) => {
     setPortalActionSupplierId(supplier.id)
 
     try {
@@ -324,9 +330,9 @@ const PurchasingPage = () => {
       setPortalActionSupplierId(null)
     }
 
-  }
+  }, [handleError])
 
-  const togglePortalAccount = async (supplier: SupplierRecord) => {
+  const togglePortalAccount = useCallback(async (supplier: SupplierRecord) => {
     if (!supplier.portal_account) return
     setPortalActionSupplierId(supplier.id)
 
@@ -339,7 +345,7 @@ const PurchasingPage = () => {
     } finally {
       setPortalActionSupplierId(null)
     }
-  }
+  }, [handleError])
 
   const copyInvitationLink = async () => {
     if (!invitation || typeof window === 'undefined') return
@@ -412,7 +418,7 @@ const PurchasingPage = () => {
     }
   }
 
-  const openOrder = async (order: PurchaseOrderRecord) => {
+  const openOrder = useCallback(async (order: PurchaseOrderRecord) => {
     setOrderDetailOpen(true)
     setSelectedOrder(null)
     setReceiveQuantities({})
@@ -425,7 +431,7 @@ const PurchasingPage = () => {
     } catch (cause) {
       handleError(cause)
     }
-  }
+  }, [handleError])
 
   const refreshOrderDetail = async (id: number) => {
     const detail = await getPurchaseOrder(id)
@@ -501,6 +507,122 @@ const PurchasingPage = () => {
     }
   }
 
+  const orderColumns = useMemo<ColumnDef<PurchaseOrderRecord>[]>(
+    () => [
+      {
+        accessorKey: 'order_number',
+        header: 'Order',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex flex-col gap-1'>
+            <span className='font-medium'>{row.original.order_number}</span>
+            <span className='text-xs text-muted-foreground'>{new Date(row.original.created_at).toLocaleDateString('en-GH')}</span>
+          </div>
+        )
+      },
+      { accessorKey: 'supplier.name', id: 'supplier', header: 'Supplier', enableSorting: false, cell: ({ row }) => row.original.supplier?.name ?? '—' },
+      { accessorKey: 'location.name', id: 'location', header: 'Receiving location', enableSorting: false, cell: ({ row }) => row.original.location?.name ?? '—' },
+      { accessorKey: 'creator.name', id: 'creator', header: 'Created by', enableSorting: false, cell: ({ row }) => row.original.creator?.name ?? '—' },
+      { accessorKey: 'total', header: 'Total', enableSorting: false, cell: ({ row }) => money(row.original.total) },
+      {
+        accessorKey: 'status',
+        header: 'Status',
+        enableSorting: false,
+        cell: ({ row }) => <Badge variant={statusVariant(row.original.status)}>{orderStatusName(row.original.status)}</Badge>
+      }
+    ],
+    []
+  )
+
+  const supplierColumns = useMemo<ColumnDef<SupplierRecord>[]>(
+    () => [
+      { accessorKey: 'name', header: 'Supplier', enableSorting: false, cell: ({ row }) => <span className='font-medium'>{row.original.name}</span> },
+      { accessorKey: 'contact_name', header: 'Contact', enableSorting: false, cell: ({ row }) => row.original.contact_name || '—' },
+      { accessorKey: 'phone', header: 'Phone', enableSorting: false, cell: ({ row }) => row.original.phone || '—' },
+      {
+        accessorKey: 'email',
+        header: 'Email',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex flex-col gap-1'>
+            <span>{row.original.email || '—'}</span>
+            {row.original.portal_account && (
+              <Badge variant={row.original.portal_account.is_active ? 'secondary' : 'outline'} className='w-fit'>
+                {!row.original.portal_account.is_active ? 'Portal disabled' : row.original.portal_account.is_activated ? 'Portal active' : 'Invitation pending'}
+              </Badge>
+            )}
+          </div>
+        )
+      },
+      {
+        id: 'supplies',
+        header: 'Supplies',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex flex-col gap-1'>
+            <span>{row.original.total_supplies_count ? `${row.original.available_supplies_count ?? 0}/${row.original.total_supplies_count} available` : 'No items linked'}</span>
+            {row.original.latest_supply_update_at && <span className='text-xs text-muted-foreground'>Updated {new Date(row.original.latest_supply_update_at).toLocaleDateString('en-GH')}</span>}
+          </div>
+        )
+      },
+      { accessorKey: 'tax_id', header: 'Tax ID', enableSorting: false, cell: ({ row }) => row.original.tax_id || '—' },
+      { accessorKey: 'address', header: 'Address', enableSorting: false, cell: ({ row }) => <span className='block max-w-56 truncate'>{row.original.address || '—'}</span> }
+    ],
+    []
+  )
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const orderTable = useReactTable({
+    data: orders,
+    columns: orderColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: order => String(order.id),
+    manualPagination: true,
+    pageCount: orderLastPage
+  })
+
+  const supplierTable = useReactTable({
+    data: suppliers,
+    columns: supplierColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: supplier => String(supplier.id),
+    manualPagination: true,
+    pageCount: supplierLastPage
+  })
+
+  const orderItemColumns = useMemo<ColumnDef<PurchaseOrderItem>[]>(
+    () => [
+      {
+        accessorKey: 'product.name',
+        id: 'product',
+        header: 'Item',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex items-center gap-3'>
+            <ProductImage name={row.original.product.name} src={row.original.product.media?.find(media => media.media_type === 'image')?.url} alt={row.original.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' />
+            <div className='flex flex-col gap-1'>
+              <span>{row.original.product.name}</span>
+              <span className='text-xs text-muted-foreground'>{row.original.variant?.sku ?? row.original.product.sku}</span>
+            </div>
+          </div>
+        )
+      },
+      { accessorKey: 'quantity_ordered', header: 'Ordered', enableSorting: false, cell: ({ row }) => `${row.original.quantity_ordered} ${row.original.product.unit ?? ''}` },
+      { accessorKey: 'quantity_received', header: 'Received', enableSorting: false },
+      { id: 'remaining', header: 'Remaining', enableSorting: false, cell: ({ row }) => Math.max(0, Number(row.original.quantity_ordered) - Number(row.original.quantity_received)).toFixed(3) },
+      { accessorKey: 'unit_cost', header: 'Unit cost', enableSorting: false, cell: ({ row }) => money(row.original.unit_cost) },
+      { accessorKey: 'line_total', header: 'Line total', enableSorting: false, cell: ({ row }) => money(row.original.line_total) }
+    ],
+    []
+  )
+
+  const orderItemsTable = useReactTable({
+    data: selectedOrder?.items ?? [],
+    columns: orderItemColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: item => String(item.id)
+  })
+
   return (
     <div className='flex flex-col gap-6'>
       <header className='flex flex-col justify-between gap-4 sm:flex-row sm:items-end'>
@@ -550,31 +672,31 @@ const PurchasingPage = () => {
               </div>
             </CardHeader>
             <CardContent>
-              <div className='overflow-x-auto'>
-                <Table>
-                  <TableHeader><TableRow><TableHead>Order</TableHead><TableHead>Supplier</TableHead><TableHead>Receiving location</TableHead><TableHead>Created by</TableHead><TableHead>Total</TableHead><TableHead>Status</TableHead><TableHead className='text-right'>Actions</TableHead></TableRow></TableHeader>
-                  <TableBody>
-                    {loading ? Array.from({ length: 5 }, (_, row) => <TableRow key={row}>{Array.from({ length: 7 }, (_, cell) => <TableCell key={cell}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>) :
-                      orders.map(order => (
-                        <TableRow key={order.id}>
-                          <TableCell><div className='flex flex-col gap-1'><span className='font-medium'>{order.order_number}</span><span className='text-xs text-muted-foreground'>{new Date(order.created_at).toLocaleDateString('en-GH')}</span></div></TableCell>
-                          <TableCell>{order.supplier?.name ?? '—'}</TableCell>
-                          <TableCell>{order.location?.name ?? '—'}</TableCell>
-                          <TableCell>{order.creator?.name ?? '—'}</TableCell>
-                          <TableCell>{money(order.total)}</TableCell>
-                          <TableCell><Badge variant={statusVariant(order.status)}>{orderStatusName(order.status)}</Badge></TableCell>
-                          <TableCell><div className='flex justify-end gap-1'>
-                            <Button size='icon' variant='ghost' aria-label={`View ${order.order_number}`} onClick={() => void openOrder(order)}><Eye /></Button>
-                            {order.status === 'draft' && <Button size='sm' variant='outline' onClick={() => void openOrder(order)}><Send data-icon='inline-start' />Review / send</Button>}
-                            {['ordered', 'partially_received'].includes(order.status) && <Button size='sm' variant='outline' onClick={() => void openOrder(order)}>Receive goods</Button>}
-                          </div></TableCell>
-                        </TableRow>
-                      ))}
-                    {!loading && !orders.length && <TableRow><TableCell colSpan={7} className='py-12 text-center text-muted-foreground'>No purchase orders match this status.</TableCell></TableRow>}
-                  </TableBody>
-                </Table>
-              </div>
-              <Pagination page={orderPage} lastPage={orderLastPage} total={orderTotal} loading={loading} onPage={setOrderPage} />
+              <DataTableShell
+                table={orderTable}
+                loading={loading}
+                rowCount={orderTotal}
+                emptyState='No purchase orders match this status.'
+                renderRowActions={row => (
+                  <>
+                    <DropdownMenuItem onClick={() => void openOrder(row.original)}>View purchase order</DropdownMenuItem>
+                    {row.original.status === 'draft' && <DropdownMenuItem onClick={() => void openOrder(row.original)}>Review / send</DropdownMenuItem>}
+                    {['ordered', 'partially_received'].includes(row.original.status) && <DropdownMenuItem onClick={() => void openOrder(row.original)}>Receive goods</DropdownMenuItem>}
+                  </>
+                )}
+                pagination={{
+                  pageIndex: orderPage - 1,
+                  pageCount: orderLastPage,
+                  pageSize: orderPerPage,
+                  rowCount: orderTotal,
+                  onPageChange: pageIndex => setOrderPage(pageIndex + 1),
+                  onPageSizeChange: nextPageSize => {
+                    setOrderPerPage(nextPageSize)
+                    setOrderPage(1)
+                  }
+                }}
+                pageSizeOptions={[10, 25, 50, 100]}
+              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -587,17 +709,44 @@ const PurchasingPage = () => {
             </CardHeader>
             {!supplierLoading && suppliers.some(supplier => !supplier.email) && <Alert className='mx-6 mb-4'><AlertDescription>Suppliers need an email address before you can invite them to the optional portal. Edit a supplier record to add one.</AlertDescription></Alert>}
             <CardContent>
-              <div className='overflow-x-auto'>
-                <Table>
-                  <TableHeader><TableRow><TableHead>Supplier</TableHead><TableHead>Contact</TableHead><TableHead>Phone</TableHead><TableHead>Email</TableHead><TableHead>Supplies</TableHead><TableHead>Tax ID</TableHead><TableHead>Address</TableHead><TableHead className='text-right'>Actions</TableHead></TableRow></TableHeader>
-                  <TableBody>
-                    {supplierLoading ? Array.from({ length: 4 }, (_, row) => <TableRow key={row}>{Array.from({ length: 8 }, (_, cell) => <TableCell key={cell}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>) :
-                      suppliers.map(supplier => <TableRow key={supplier.id}><TableCell className='font-medium'>{supplier.name}</TableCell><TableCell>{supplier.contact_name || '—'}</TableCell><TableCell>{supplier.phone || '—'}</TableCell><TableCell><div className='flex flex-col gap-1'><span>{supplier.email || '—'}</span>{supplier.portal_account && <Badge variant={supplier.portal_account.is_active ? 'secondary' : 'outline'} className='w-fit'>{!supplier.portal_account.is_active ? 'Portal disabled' : supplier.portal_account.is_activated ? 'Portal active' : 'Invitation pending'}</Badge>}</div></TableCell><TableCell><div className='flex flex-col gap-1'><span>{supplier.total_supplies_count ? `${supplier.available_supplies_count ?? 0}/${supplier.total_supplies_count} available` : 'No items linked'}</span>{supplier.latest_supply_update_at && <span className='text-xs text-muted-foreground'>Updated {new Date(supplier.latest_supply_update_at).toLocaleDateString('en-GH')}</span>}</div></TableCell><TableCell>{supplier.tax_id || '—'}</TableCell><TableCell><span className='block max-w-56 truncate'>{supplier.address || '—'}</span></TableCell><TableCell><div className='flex justify-end gap-2'><Button size='sm' variant='outline' onClick={() => editSupplier(supplier)}>Edit</Button>{supplier.portal_account && <Button size='sm' variant='outline' disabled={portalActionSupplierId === supplier.id} onClick={() => void togglePortalAccount(supplier)}>{supplier.portal_account.is_active ? 'Disable portal' : 'Enable portal'}</Button>}<Button size='sm' variant={supplier.portal_account ? 'ghost' : 'outline'} disabled={!supplier.email || portalActionSupplierId === supplier.id || supplier.portal_account?.is_active === false} onClick={() => void invitePortalAccount(supplier)}><UserRoundPlus data-icon='inline-start' />{supplier.portal_account ? 'New invite' : 'Invite'}</Button></div></TableCell></TableRow>)}
-                    {!supplierLoading && !suppliers.length && <TableRow><TableCell colSpan={8} className='py-12 text-center text-muted-foreground'>{supplierSearch ? 'No suppliers match this search.' : 'No suppliers have been added.'}</TableCell></TableRow>}
-                  </TableBody>
-                </Table>
-              </div>
-              <Pagination page={supplierPage} lastPage={supplierLastPage} total={supplierTotal} loading={supplierLoading} onPage={setSupplierPage} />
+              <DataTableShell
+                table={supplierTable}
+                loading={supplierLoading}
+                rowCount={supplierTotal}
+                emptyState={supplierSearch ? 'No suppliers match this search.' : 'No suppliers have been added.'}
+                renderRowActions={row => {
+                  const supplier = row.original
+
+                  return (
+                    <>
+                      <DropdownMenuItem onClick={() => editSupplier(supplier)}>Edit supplier</DropdownMenuItem>
+                      {supplier.portal_account && (
+                        <DropdownMenuItem disabled={portalActionSupplierId === supplier.id} onClick={() => void togglePortalAccount(supplier)}>
+                          {supplier.portal_account.is_active ? 'Disable portal' : 'Enable portal'}
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem
+                        disabled={!supplier.email || portalActionSupplierId === supplier.id || supplier.portal_account?.is_active === false}
+                        onClick={() => void invitePortalAccount(supplier)}
+                      >
+                        {supplier.portal_account ? 'Send new invite' : 'Invite to portal'}
+                      </DropdownMenuItem>
+                    </>
+                  )
+                }}
+                pagination={{
+                  pageIndex: supplierPage - 1,
+                  pageCount: supplierLastPage,
+                  pageSize: supplierPerPage,
+                  rowCount: supplierTotal,
+                  onPageChange: pageIndex => setSupplierPage(pageIndex + 1),
+                  onPageSizeChange: nextPageSize => {
+                    setSupplierPerPage(nextPageSize)
+                    setSupplierPage(1)
+                  }
+                }}
+                pageSizeOptions={[10, 25, 50, 100]}
+              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -697,9 +846,12 @@ const PurchasingPage = () => {
                 {selectedOrder.supplier_response_note && <p className='text-sm text-muted-foreground'>{selectedOrder.supplier_response_note}</p>}
               </div>
             )}
-            <div className='overflow-x-auto'>
-              <Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Ordered</TableHead><TableHead>Received</TableHead><TableHead>Remaining</TableHead><TableHead>Unit cost</TableHead><TableHead>Line total</TableHead></TableRow></TableHeader><TableBody>{selectedOrder.items?.map(item => <TableRow key={item.id}><TableCell><div className='flex items-center gap-3'><ProductImage name={item.product.name} src={item.product.media?.find(media => media.media_type === 'image')?.url} alt={item.product.media?.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' /><div className='flex flex-col gap-1'><span>{item.product.name}</span><span className='text-xs text-muted-foreground'>{item.variant?.sku ?? item.product.sku}</span></div></div></TableCell><TableCell>{item.quantity_ordered} {item.product.unit ?? ''}</TableCell><TableCell>{item.quantity_received}</TableCell><TableCell>{Math.max(0, Number(item.quantity_ordered) - Number(item.quantity_received)).toFixed(3)}</TableCell><TableCell>{money(item.unit_cost)}</TableCell><TableCell>{money(item.line_total)}</TableCell></TableRow>)}</TableBody></Table>
-            </div>
+            <DataTableShell
+              table={orderItemsTable}
+              rowCount={selectedOrder.items?.length ?? 0}
+              enableRowSelection={false}
+              emptyState='This purchase order has no items.'
+            />
             {['ordered', 'partially_received'].includes(selectedOrder.status) && (
               <form onSubmit={event => void postReceipt(event)}>
                 <FieldSet><FieldLegend>Receive goods</FieldLegend><FieldGroup className='gap-3'>
@@ -767,21 +919,5 @@ const OrderLineEditor = ({
     </div>
   )
 }
-
-const Pagination = ({ page, lastPage, total, loading, onPage }: {
-  page: number
-  lastPage: number
-  total: number
-  loading: boolean
-  onPage: (page: number) => void
-}) => (
-  <div className='flex items-center justify-between border-t pt-4'>
-    <p className='text-sm text-muted-foreground'>{total} records · Page {page} of {lastPage}</p>
-    <div className='flex gap-2'>
-      <Button size='sm' variant='outline' disabled={page <= 1 || loading} onClick={() => onPage(page - 1)}>Previous</Button>
-      <Button size='sm' variant='outline' disabled={page >= lastPage || loading} onClick={() => onPage(page + 1)}>Next</Button>
-    </div>
-  </div>
-)
 
 export default PurchasingPage

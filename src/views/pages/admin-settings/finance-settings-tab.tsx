@@ -1,14 +1,17 @@
 'use client'
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 
-import { CircleDollarSign, Clock3, LoaderCircle, Pencil, Plus, ReceiptText, RefreshCw } from 'lucide-react'
+import type { ColumnDef } from '@tanstack/react-table'
+import { getCoreRowModel, getPaginationRowModel, useReactTable } from '@tanstack/react-table'
+import { CircleDollarSign, LoaderCircle, Plus, ReceiptText, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import {
   Dialog,
   DialogContent,
@@ -21,14 +24,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import {
   createAdminCurrency,
   createAdminTaxRate,
@@ -117,7 +113,7 @@ const FinanceSettingsTab = () => {
 
   useEffect(() => {
     // Load asynchronously on mount; state updates follow the API responses.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     void loadData()
   }, [loadData])
 
@@ -171,7 +167,7 @@ const FinanceSettingsTab = () => {
     }
   }
 
-  const toggleTaxActive = async (taxRate: TaxRateRecord, isActive: boolean) => {
+  const toggleTaxActive = useCallback(async (taxRate: TaxRateRecord, isActive: boolean) => {
     setUpdatingTaxId(taxRate.id)
 
     try {
@@ -183,7 +179,7 @@ const FinanceSettingsTab = () => {
     } finally {
       setUpdatingTaxId(null)
     }
-  }
+  }, [loadData])
 
   const openNewCurrency = () => {
     setEditingCurrency(null)
@@ -304,6 +300,56 @@ const FinanceSettingsTab = () => {
     }
   }
 
+  const taxColumns = useMemo<ColumnDef<TaxRateRecord>[]>(
+    () => [
+      { accessorKey: 'name', header: 'Tax component', enableSorting: false, cell: ({ row }) => <div><div className='font-medium'>{row.original.name}</div><div className='text-muted-foreground text-xs'>{row.original.code} - order {row.original.position}</div></div> },
+      { accessorKey: 'rate', header: 'Rate', enableSorting: false, cell: ({ row }) => `${Number(row.original.rate).toFixed(3)}%` },
+      { accessorKey: 'is_compound', header: 'Mode', enableSorting: false, cell: ({ row }) => <Badge variant={row.original.is_compound ? 'secondary' : 'outline'}>{row.original.is_compound ? 'Compound' : 'Standard'}</Badge> },
+      {
+        accessorKey: 'is_active',
+        header: 'Active',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex items-center gap-2'>
+            <Switch
+              aria-label={`${row.original.is_active ? 'Disable' : 'Enable'} ${row.original.name}`}
+              checked={row.original.is_active}
+              disabled={updatingTaxId === row.original.id}
+              onCheckedChange={checked => void toggleTaxActive(row.original, Boolean(checked))}
+            />
+            <Badge variant={row.original.is_active ? 'default' : 'outline'}>{row.original.is_active ? 'Active' : 'Inactive'}</Badge>
+          </div>
+        )
+      }
+    ],
+    [toggleTaxActive, updatingTaxId]
+  )
+
+  const currencyColumns = useMemo<ColumnDef<CurrencyRecord>[]>(
+    () => [
+      { accessorKey: 'code', header: 'Currency', enableSorting: false, cell: ({ row }) => <div><div className='font-medium'>{row.original.code} - {row.original.symbol}</div><div className='text-muted-foreground text-xs'>{row.original.name}</div></div> },
+      { accessorKey: 'exchange_rate', header: 'Current rate', enableSorting: false, cell: ({ row }) => row.original.is_base ? '1.00000000 (base)' : Number(row.original.exchange_rate).toFixed(4) },
+      { accessorKey: 'is_active', header: 'Status', enableSorting: false, cell: ({ row }) => <div className='flex flex-wrap gap-1'>{row.original.is_base && <Badge variant='secondary'>Base</Badge>}<Badge variant={row.original.is_active ? 'default' : 'outline'}>{row.original.is_active ? 'Active' : 'Inactive'}</Badge></div> }
+    ],
+    []
+  )
+
+  const rateColumns = useMemo<ColumnDef<ExchangeRateRecord>[]>(
+    () => [
+      { accessorKey: 'effective_at', header: 'Effective', enableSorting: false, cell: ({ row }) => new Date(row.original.effective_at).toLocaleString() },
+      { accessorKey: 'rate_to_base', header: 'Rate', enableSorting: false, cell: ({ row }) => Number(row.original.rate_to_base).toFixed(8) },
+      { accessorKey: 'source', header: 'Source', enableSorting: false, cell: ({ row }) => <Badge variant='outline'>{row.original.source}</Badge> }
+    ],
+    []
+  )
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const taxTable = useReactTable({ data: taxRates, columns: taxColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: row => String(row.id) })
+
+  const currencyTable = useReactTable({ data: currencies, columns: currencyColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: row => String(row.id) })
+
+  const rateTable = useReactTable({ data: rates, columns: rateColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: row => String(row.id) })
+
   if (isLoading) {
     return (
       <div className='grid gap-4 xl:grid-cols-2'>
@@ -350,53 +396,13 @@ const FinanceSettingsTab = () => {
                 a sale only when assigned to its products.
               </AlertDescription>
             </Alert>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Tax component</TableHead>
-                  <TableHead>Rate</TableHead>
-                  <TableHead>Mode</TableHead>
-                  <TableHead className='text-right'>Active</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {taxRates.map(taxRate => (
-                  <TableRow key={taxRate.id}>
-                    <TableCell>
-                      <div className='font-medium'>{taxRate.name}</div>
-                      <div className='text-muted-foreground text-xs'>{taxRate.code} - order {taxRate.position}</div>
-                    </TableCell>
-                    <TableCell>{Number(taxRate.rate).toFixed(3)}%</TableCell>
-                    <TableCell>
-                      <Badge variant={taxRate.is_compound ? 'secondary' : 'outline'}>
-                        {taxRate.is_compound ? 'Compound' : 'Standard'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className='text-right'>
-                      <div className='flex items-center justify-end gap-3'>
-                        <Switch
-                          aria-label={`${taxRate.is_active ? 'Disable' : 'Enable'} ${taxRate.name}`}
-                          checked={taxRate.is_active}
-                          disabled={updatingTaxId === taxRate.id}
-                          onCheckedChange={checked => void toggleTaxActive(taxRate, Boolean(checked))}
-                        />
-                        <Button variant='ghost' size='icon-sm' aria-label={`Edit ${taxRate.name}`} onClick={() => openEditTax(taxRate)}>
-                          <Pencil />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {!taxRates.length && (
-                  <TableRow>
-                    <TableCell colSpan={4} className='py-8 text-center text-muted-foreground'>
-                      No tax rates configured.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
+            <DataTableShell
+              table={taxTable}
+              rowCount={taxRates.length}
+              emptyState='No tax rates configured.'
+              renderRowActions={row => <DropdownMenuItem onClick={() => openEditTax(row.original)}>Edit tax rate</DropdownMenuItem>}
+            />
+            </CardContent>
         </Card>
 
         <Card>
@@ -421,66 +427,25 @@ const FinanceSettingsTab = () => {
                 new transactions use the latest effective rate.
               </AlertDescription>
             </Alert>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Currency</TableHead>
-                  <TableHead>Current rate</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className='text-right'>Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {currencies.map(currency => (
-                  <TableRow key={currency.id}>
-                    <TableCell>
-                      <div className='font-medium'>{currency.code} - {currency.symbol}</div>
-                      <div className='text-muted-foreground text-xs'>{currency.name}</div>
-                    </TableCell>
-                    <TableCell>{currency.is_base ? '1.00000000 (base)' : Number(currency.exchange_rate).toFixed(4)}</TableCell>
-                    <TableCell>
-                      <div className='flex flex-wrap gap-1'>
-                        {currency.is_base && <Badge variant='secondary'>Base</Badge>}
-                        <Badge variant={currency.is_active ? 'default' : 'outline'}>
-                          {currency.is_active ? 'Active' : 'Inactive'}
-                        </Badge>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className='flex items-center justify-end gap-1'>
-                        {!currency.is_base && (
-                          <Button variant='ghost' size='sm' onClick={() => void changeBaseCurrency(currency)}>
-                            Set base
-                          </Button>
-                        )}
-                        {!currency.is_base && (
-                          <Button variant='ghost' size='icon-sm' aria-label={`View ${currency.code} rate history`} onClick={() => void openRates(currency)}>
-                            <Clock3 />
-                          </Button>
-                        )}
-                        <Button variant='ghost' size='icon-sm' aria-label={`Edit ${currency.code}`} onClick={() => openEditCurrency(currency)}>
-                          <Pencil />
-                        </Button>
-                        <Switch
-                          aria-label={`${currency.is_active ? 'Disable' : 'Enable'} ${currency.code}`}
-                          checked={currency.is_active}
-                          disabled={currency.is_base || updatingCurrencyId === currency.id}
-                          onCheckedChange={checked => void toggleCurrencyActive(currency, Boolean(checked))}
-                        />
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {!currencies.length && (
-                  <TableRow>
-                    <TableCell colSpan={4} className='py-8 text-center text-muted-foreground'>
-                      No currencies configured.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
+            <DataTableShell
+              table={currencyTable}
+              rowCount={currencies.length}
+              emptyState='No currencies configured.'
+              renderRowActions={row => (
+                <>
+                  {!row.original.is_base && <DropdownMenuItem onClick={() => void changeBaseCurrency(row.original)}>Set as base currency</DropdownMenuItem>}
+                  {!row.original.is_base && <DropdownMenuItem onClick={() => void openRates(row.original)}>View rate history</DropdownMenuItem>}
+                  <DropdownMenuItem onClick={() => openEditCurrency(row.original)}>Edit currency</DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={row.original.is_base || updatingCurrencyId === row.original.id}
+                    onClick={() => void toggleCurrencyActive(row.original, !row.original.is_active)}
+                  >
+                    {row.original.is_active ? 'Disable currency' : 'Enable currency'}
+                  </DropdownMenuItem>
+                </>
+              )}
+            />
+            </CardContent>
         </Card>
       </div>
 
@@ -723,35 +688,14 @@ const FinanceSettingsTab = () => {
                 </Button>
               )}
             </div>
-            {isRatesLoading ? (
-              <Skeleton className='h-32 w-full' />
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Effective</TableHead>
-                    <TableHead>Rate</TableHead>
-                    <TableHead>Source</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rates.map(rate => (
-                    <TableRow key={rate.id}>
-                      <TableCell>{new Date(rate.effective_at).toLocaleString()}</TableCell>
-                      <TableCell>{Number(rate.rate_to_base).toFixed(8)}</TableCell>
-                      <TableCell><Badge variant='outline'>{rate.source}</Badge></TableCell>
-                    </TableRow>
-                  ))}
-                  {!rates.length && (
-                    <TableRow>
-                      <TableCell colSpan={3} className='py-8 text-center text-muted-foreground'>
-                        No exchange-rate history found.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            )}
+            <DataTableShell
+              table={rateTable}
+              loading={isRatesLoading}
+              rowCount={rates.length}
+              enableRowSelection={false}
+              emptyState='No exchange-rate history found.'
+              pageSizeOptions={[10, 20, 50]}
+            />
           </div>
         </DialogContent>
       </Dialog>

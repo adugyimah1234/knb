@@ -1,8 +1,5 @@
-// Component Imports
-import UserProfile from '@/views/pages/user-profile'
+import { redirect } from 'next/navigation'
 
-const UserProfilePage = async () => {
-  return <UserProfile />
-}
+const UserProfilePage = () => redirect('/pages/user-settings')
 
 export default UserProfilePage

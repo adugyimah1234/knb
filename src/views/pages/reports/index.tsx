@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 
+import type { ColumnDef } from '@tanstack/react-table'
+import { getCoreRowModel, getPaginationRowModel, useReactTable } from '@tanstack/react-table'
 import {
   AlertCircle,
   CalendarDays,
@@ -20,13 +22,13 @@ import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import ReportsAssistant from '@/views/pages/reports/reports-assistant'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import ProductImage from '@/components/product-image'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import {
   ApiError,
   clearAccessToken,
@@ -140,6 +142,62 @@ const ReportsPage = () => {
   }, [appliedRange.from, appliedRange.to, reloadKey, router])
 
   const chartData = useMemo(() => [...(sales?.top_products ?? [])].reverse(), [sales?.top_products])
+
+  const cashierColumns = useMemo<ColumnDef<SalesReport['by_cashier'][number]>[]>(
+    () => [
+      { accessorKey: 'cashier', header: 'Cashier / channel', enableSorting: false, cell: ({ row }) => <span className='font-medium'>{row.original.cashier}</span> },
+      { accessorKey: 'sales_total', header: 'Sales', enableSorting: false, cell: ({ row }) => <span className='block text-right font-mono tabular-nums'>{formatAmount(row.original.sales_total)}</span> },
+      { accessorKey: 'transactions', header: 'Transactions', enableSorting: false, cell: ({ row }) => <span className='block text-right tabular-nums'>{row.original.transactions}</span> }
+    ],
+    []
+  )
+
+  const lowStockColumns = useMemo<ColumnDef<InventoryReport['low_stock'][number]>[]>(
+    () => [
+      {
+        accessorKey: 'name',
+        header: 'Product',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const product = row.original
+          const image = product.media.find(media => media.media_type === 'image')
+
+          return <div className='flex items-center gap-3'><ProductImage name={product.name} src={image?.url} alt={image?.alt_text} className='size-10 rounded' iconClassName='size-5' /><span className='font-medium'>{product.name}</span></div>
+        }
+      },
+      { accessorKey: 'sku', header: 'SKU', enableSorting: false, cell: ({ row }) => <span className='font-mono text-xs'>{row.original.sku}</span> },
+      { accessorKey: 'stock', header: 'Available', enableSorting: false, cell: ({ row }) => <span className='block text-right tabular-nums'>{formatQuantity(row.original.stock)} {row.original.unit}</span> },
+      { accessorKey: 'reorder_level', header: 'Reorder at', enableSorting: false, cell: ({ row }) => <span className='block text-right tabular-nums'>{formatQuantity(row.original.reorder_level)} {row.original.unit}</span> }
+    ],
+    []
+  )
+
+  const expiringColumns = useMemo<ColumnDef<InventoryReport['expiring_soon'][number]>[]>(
+    () => [
+      {
+        accessorKey: 'name',
+        header: 'Product',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const product = row.original
+          const image = product.media.find(media => media.media_type === 'image')
+
+          return <div className='flex items-center gap-3'><ProductImage name={product.name} src={image?.url} alt={image?.alt_text} className='size-10 rounded' iconClassName='size-5' /><span className='font-medium'>{product.name}</span></div>
+        }
+      },
+      { accessorKey: 'sku', header: 'SKU', enableSorting: false, cell: ({ row }) => <span className='font-mono text-xs'>{row.original.sku}</span> },
+      { accessorKey: 'expiry_date', header: 'Expiry', enableSorting: false, cell: ({ row }) => <span className='block text-right'>{formatDate(row.original.expiry_date)}</span> },
+      { accessorKey: 'stock', header: 'Stock', enableSorting: false, cell: ({ row }) => <span className='block text-right tabular-nums'>{formatQuantity(row.original.stock)} {row.original.unit}</span> }
+    ],
+    []
+  )
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const cashierTable = useReactTable({ data: sales?.by_cashier ?? [], columns: cashierColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: row => row.cashier })
+
+  const lowStockTable = useReactTable({ data: inventory?.low_stock ?? [], columns: lowStockColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: row => String(row.id) })
+
+  const expiringTable = useReactTable({ data: inventory?.expiring_soon ?? [], columns: expiringColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: row => String(row.id) })
 
   const updateRange = (key: 'from' | 'to', value: string) => {
     setRange(current => ({ ...current, [key]: value }))
@@ -353,36 +411,14 @@ const ReportsPage = () => {
             <CardDescription>Transactions and net sales attributed to each cashier or channel.</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className='overflow-x-auto'>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Cashier / channel</TableHead>
-                    <TableHead className='text-right'>Sales</TableHead>
-                    <TableHead className='text-right'>Transactions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {sales?.by_cashier.length ? (
-                    sales.by_cashier.map(row => (
-                      <TableRow key={row.cashier}>
-                        <TableCell className='font-medium'>{row.cashier}</TableCell>
-                        <TableCell className='text-right font-mono tabular-nums'>
-                          {formatAmount(row.sales_total)}
-                        </TableCell>
-                        <TableCell className='text-right tabular-nums'>{row.transactions}</TableCell>
-                      </TableRow>
-                    ))
-                  ) : (
-                    <TableRow>
-                      <TableCell colSpan={3} className='text-muted-foreground h-24 text-center'>
-                        {loading ? 'Loading sales…' : 'No sales for this period.'}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+            <DataTableShell
+              table={cashierTable}
+              loading={loading}
+              rowCount={sales?.by_cashier.length ?? 0}
+              enableRowSelection={false}
+              emptyState='No sales for this period.'
+              pageSizeOptions={[5, 10, 20]}
+            />
           </CardContent>
         </Card>
       </section>
@@ -397,40 +433,14 @@ const ReportsPage = () => {
             <CardDescription>Active products at or below their reorder level.</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className='overflow-x-auto'>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Product</TableHead>
-                    <TableHead>SKU</TableHead>
-                    <TableHead className='text-right'>Available</TableHead>
-                    <TableHead className='text-right'>Reorder at</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {inventory?.low_stock.length ? (
-                    inventory.low_stock.map(item => (
-                      <TableRow key={item.id}>
-                        <TableCell><div className='flex items-center gap-3'><ProductImage name={item.name} src={item.media.find(media => media.media_type === 'image')?.url} alt={item.media.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' /><span className='font-medium'>{item.name}</span></div></TableCell>
-                        <TableCell className='font-mono text-xs'>{item.sku}</TableCell>
-                        <TableCell className='text-right tabular-nums'>
-                          {formatQuantity(item.stock)} {item.unit}
-                        </TableCell>
-                        <TableCell className='text-right tabular-nums'>
-                          {formatQuantity(item.reorder_level)} {item.unit}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  ) : (
-                    <TableRow>
-                      <TableCell colSpan={4} className='text-muted-foreground h-24 text-center'>
-                        {loading ? 'Loading inventory…' : 'No low-stock products.'}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+            <DataTableShell
+              table={lowStockTable}
+              loading={loading}
+              rowCount={inventory?.low_stock.length ?? 0}
+              enableRowSelection={false}
+              emptyState='No low-stock products.'
+              pageSizeOptions={[5, 10, 20]}
+            />
           </CardContent>
         </Card>
 
@@ -443,38 +453,14 @@ const ReportsPage = () => {
             <CardDescription>Products with a recorded expiry date in the next 30 days.</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className='overflow-x-auto'>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Product</TableHead>
-                    <TableHead>SKU</TableHead>
-                    <TableHead className='text-right'>Expiry</TableHead>
-                    <TableHead className='text-right'>Stock</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {inventory?.expiring_soon.length ? (
-                    inventory.expiring_soon.map(item => (
-                      <TableRow key={item.id}>
-                        <TableCell><div className='flex items-center gap-3'><ProductImage name={item.name} src={item.media.find(media => media.media_type === 'image')?.url} alt={item.media.find(media => media.media_type === 'image')?.alt_text} className='size-10 rounded' iconClassName='size-5' /><span className='font-medium'>{item.name}</span></div></TableCell>
-                        <TableCell className='font-mono text-xs'>{item.sku}</TableCell>
-                        <TableCell className='text-right'>{formatDate(item.expiry_date)}</TableCell>
-                        <TableCell className='text-right tabular-nums'>
-                          {formatQuantity(item.stock)} {item.unit}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  ) : (
-                    <TableRow>
-                      <TableCell colSpan={4} className='text-muted-foreground h-24 text-center'>
-                        {loading ? 'Loading expiry data…' : 'No products expiring soon.'}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+            <DataTableShell
+              table={expiringTable}
+              loading={loading}
+              rowCount={inventory?.expiring_soon.length ?? 0}
+              enableRowSelection={false}
+              emptyState='No products expiring soon.'
+              pageSizeOptions={[5, 10, 20]}
+            />
           </CardContent>
         </Card>
       </section>

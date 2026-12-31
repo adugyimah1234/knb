@@ -1,14 +1,17 @@
 'use client'
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 
-import { Building, LoaderCircle, Pencil, Plus } from 'lucide-react'
+import type { ColumnDef } from '@tanstack/react-table'
+import { getCoreRowModel, getPaginationRowModel, useReactTable } from '@tanstack/react-table'
+import { Building, LoaderCircle, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import {
   Dialog,
   DialogContent,
@@ -22,14 +25,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import {
   createAdminDepartment,
   getAdminDepartments,
@@ -80,7 +76,7 @@ const DepartmentSettingsTab = () => {
 
   useEffect(() => {
     // Load asynchronously on mount; state updates follow the API responses.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     void loadData()
   }, [loadData])
 
@@ -131,7 +127,7 @@ const DepartmentSettingsTab = () => {
     }
   }
 
-  const toggleDepartmentActive = async (department: DepartmentRecord, isActive: boolean) => {
+  const toggleDepartmentActive = useCallback(async (department: DepartmentRecord, isActive: boolean) => {
     setUpdatingId(department.id)
 
     try {
@@ -143,7 +139,54 @@ const DepartmentSettingsTab = () => {
     } finally {
       setUpdatingId(null)
     }
-  }
+  }, [loadData])
+
+  const departmentColumns = useMemo<ColumnDef<DepartmentRecord>[]>(
+    () => [
+      {
+        accessorKey: 'name',
+        header: 'Department',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <>
+            <div className='flex items-center gap-2 font-medium'>
+              <Building className='text-muted-foreground size-4' />
+              {row.original.name}
+            </div>
+            <div className='text-muted-foreground text-xs'>{row.original.code || 'No department code'}</div>
+          </>
+        )
+      },
+      { accessorKey: 'parent.name', id: 'parent', header: 'Parent', enableSorting: false, cell: ({ row }) => row.original.parent?.name || 'Top level' },
+      { accessorKey: 'employees_count', header: 'Employees', enableSorting: false },
+      {
+        accessorKey: 'is_active',
+        header: 'Status',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex items-center gap-2'>
+            <Switch
+              aria-label={`${row.original.is_active ? 'Deactivate' : 'Activate'} ${row.original.name}`}
+              checked={row.original.is_active}
+              disabled={updatingId === row.original.id}
+              onCheckedChange={checked => void toggleDepartmentActive(row.original, Boolean(checked))}
+            />
+            <Badge variant={row.original.is_active ? 'default' : 'outline'}>{row.original.is_active ? 'Active' : 'Inactive'}</Badge>
+          </div>
+        )
+      }
+    ],
+    [toggleDepartmentActive, updatingId]
+  )
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const departmentTable = useReactTable({
+    data: departments,
+    columns: departmentColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getRowId: department => String(department.id)
+  })
 
   if (isLoading) {
     return (
@@ -184,63 +227,19 @@ const DepartmentSettingsTab = () => {
           </Button>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Department</TableHead>
-                <TableHead>Parent</TableHead>
-                <TableHead>Employees</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className='text-right'>Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {departments.map(department => (
-                <TableRow key={department.id}>
-                  <TableCell>
-                    <div className='flex items-center gap-2 font-medium'>
-                      <Building className='text-muted-foreground size-4' />
-                      {department.name}
-                    </div>
-                    <div className='text-muted-foreground text-xs'>{department.code || 'No department code'}</div>
-                  </TableCell>
-                  <TableCell>{department.parent?.name || 'Top level'}</TableCell>
-                  <TableCell>{department.employees_count}</TableCell>
-                  <TableCell>
-                    <div className='flex items-center gap-2'>
-                      <Switch
-                        aria-label={`${department.is_active ? 'Deactivate' : 'Activate'} ${department.name}`}
-                        checked={department.is_active}
-                        disabled={updatingId === department.id}
-                        onCheckedChange={checked => void toggleDepartmentActive(department, Boolean(checked))}
-                      />
-                      <Badge variant={department.is_active ? 'default' : 'outline'}>
-                        {department.is_active ? 'Active' : 'Inactive'}
-                      </Badge>
-                    </div>
-                  </TableCell>
-                  <TableCell className='text-right'>
-                    <Button variant='outline' size='sm' onClick={() => openEditDepartment(department)}>
-                      <Pencil data-icon='inline-start' />
-                      Edit
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!departments.length && (
-                <TableRow>
-                  <TableCell colSpan={5} className='py-10 text-center'>
-                    <div className='flex flex-col items-center gap-2'>
-                      <Building className='text-muted-foreground size-5' />
-                      <span className='font-medium'>No departments configured</span>
-                      <Button variant='link' onClick={openNewDepartment}>Create a department</Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
+          <DataTableShell
+            table={departmentTable}
+            rowCount={departments.length}
+            emptyState={(
+              <div className='flex flex-col items-center gap-2'>
+                <Building className='text-muted-foreground size-5' />
+                <span className='font-medium'>No departments configured</span>
+                <Button variant='link' onClick={openNewDepartment}>Create a department</Button>
+              </div>
+            )}
+            renderRowActions={row => <DropdownMenuItem onClick={() => openEditDepartment(row.original)}>Edit department</DropdownMenuItem>}
+          />
+          </CardContent>
       </Card>
 
       <Dialog

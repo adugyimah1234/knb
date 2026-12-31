@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataTable } from '@/components/shared/data-table-shell'
 
 // Util Imports
 import { cn } from '@/lib/utils'
@@ -123,44 +123,40 @@ export function BillingTab({ user }: BillingTabProps) {
         <CardHeader className='border-b px-6 py-4'>
           <CardTitle className='text-base'>Invoice History</CardTitle>
         </CardHeader>
-        {invoices.length === 0 ? (
-          <CardContent className='py-8'>
-            <p className='text-muted-foreground text-sm'>No invoices found.</p>
-          </CardContent>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow className='hover:bg-transparent'>
-                <TableHead className='text-muted-foreground pl-6'>Invoice</TableHead>
-                <TableHead className='text-muted-foreground'>Status</TableHead>
-                <TableHead className='text-muted-foreground'>Total</TableHead>
-                <TableHead className='text-muted-foreground'>Issued Date</TableHead>
-                <TableHead className='text-muted-foreground pr-6 text-right'>Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {invoices.map(invoice => (
-                <TableRow key={invoice.id}>
-                  <TableCell className='pl-6 font-medium'>{invoice.number}</TableCell>
-                  <TableCell>
-                    <Badge className={cn('rounded-sm font-normal capitalize', INVOICE_STATUS_STYLES[invoice.status])}>
-                      {formatInvoiceStatus(invoice.status)}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>${invoice.total.toLocaleString()}</TableCell>
-                  <TableCell className='text-muted-foreground'>
-                    {format(new Date(invoice.issuedDate), 'MMM dd, yyyy')}
-                  </TableCell>
-                  <TableCell className='pr-6 text-right'>
-                    <Button variant='ghost' size='icon' aria-label={`Download ${invoice.number}`}>
-                      <DownloadIcon className='size-4' />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
+        <CardContent className='px-0 pb-0'>
+          <DataTable
+            data={invoices}
+            columns={[
+              { accessorKey: 'number', header: 'Invoice' },
+              {
+                accessorKey: 'status',
+                header: 'Status',
+                cell: ({ row }) => (
+                  <Badge className={cn('rounded-sm font-normal capitalize', INVOICE_STATUS_STYLES[row.original.status])}>
+                    {formatInvoiceStatus(row.original.status)}
+                  </Badge>
+                )
+              },
+              { accessorKey: 'total', header: 'Total', cell: ({ row }) => `$${row.original.total.toLocaleString()}` },
+              { accessorKey: 'issuedDate', header: 'Issued Date', cell: ({ row }) => format(new Date(row.original.issuedDate), 'MMM dd, yyyy') },
+              {
+                id: 'actions',
+                header: 'Action',
+                enableHiding: false,
+                cell: ({ row }) => (
+                  <Button variant='ghost' size='icon' aria-label={`Download ${row.original.number}`}>
+                    <DownloadIcon className='size-4' />
+                  </Button>
+                )
+              }
+            ]}
+            tableOptions={{ getRowId: invoice => String(invoice.id) }}
+            enableRowSelection={false}
+            emptyState='No invoices found.'
+            getHeaderCellProps={header => ({ className: header.column.id === 'actions' ? 'text-right' : undefined })}
+            getBodyCellProps={cell => ({ className: cell.column.id === 'actions' ? 'text-right' : undefined })}
+          />
+        </CardContent>
       </Card>
     </div>
   )

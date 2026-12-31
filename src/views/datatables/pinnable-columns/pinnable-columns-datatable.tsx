@@ -4,14 +4,14 @@ import type { CSSProperties } from 'react'
 import { useState } from 'react'
 
 import type { Column, ColumnDef, SortingState } from '@tanstack/react-table'
-import { flexRender, getCoreRowModel, getSortedRowModel, useReactTable } from '@tanstack/react-table'
+import { getCoreRowModel, getSortedRowModel, useReactTable } from '@tanstack/react-table'
 
 import { ArrowLeftFromLineIcon, ArrowRightFromLineIcon, EllipsisIcon, PinOffIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import CurrencyAmount from '@/components/shared/currency-amount'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 export type Product = {
   productId: number
@@ -88,116 +88,80 @@ const DataTablePinnableColumns = ({ data }: { data: Product[] }) => {
   })
 
   return (
-    <div className='w-full'>
-      <div className='rounded-md'>
-        <Table className='[&_td]:border-border [&_th]:border-border border-separate border-spacing-0 [&_tfoot_td]:border-t [&_th]:border-b [&_tr]:border-none [&_tr:not(:last-child)_td]:border-b'>
-          <TableHeader>
-            {table.getHeaderGroups().map(headerGroup => (
-              <TableRow key={headerGroup.id}>
-                {headerGroup.headers.map(header => {
-                  const { column } = header
-                  const isPinned = column.getIsPinned()
-                  const isLastLeftPinned = isPinned === 'left' && column.getIsLastColumn('left')
-                  const isFirstRightPinned = isPinned === 'right' && column.getIsFirstColumn('right')
+    <DataTableShell
+      table={table}
+      enableRowSelection={false}
+      renderHeaderActions={({ column }) =>
+        column.getCanPin() ? (
+          column.getIsPinned() ? (
+            <Button
+              size='icon'
+              variant='ghost'
+              className='-mr-1 size-7'
+              onClick={() => column.pin(false)}
+              aria-label={`Unpin ${column.columnDef.header as string} column`}
+              title={`Unpin ${column.columnDef.header as string} column`}
+            >
+              <PinOffIcon className='opacity-60' aria-hidden='true' />
+            </Button>
+          ) : (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    size='icon'
+                    variant='ghost'
+                    className='-mr-1 size-7'
+                    aria-label={`Pin options for ${column.columnDef.header as string} column`}
+                    title={`Pin options for ${column.columnDef.header as string} column`}
+                  >
+                    <EllipsisIcon className='opacity-60' aria-hidden='true' />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align='end' className='w-35'>
+                <DropdownMenuItem onClick={() => column.pin('left')}>
+                  <ArrowLeftFromLineIcon size={16} className='opacity-60' aria-hidden='true' />
+                  Stick to left
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => column.pin('right')}>
+                  <ArrowRightFromLineIcon size={16} className='opacity-60' aria-hidden='true' />
+                  Stick to right
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
+        ) : null
+      }
+      getHeaderCellProps={header => {
+        const { column } = header
+        const isPinned = column.getIsPinned()
+        const isLastLeftPinned = isPinned === 'left' && column.getIsLastColumn('left')
+        const isFirstRightPinned = isPinned === 'right' && column.getIsFirstColumn('right')
 
-                  return (
-                    <TableHead
-                      key={header.id}
-                      className='data-pinned:bg-muted/90 relative h-10 truncate data-pinned:backdrop-blur-xs [&:not([data-pinned]):has(+[data-pinned])_div.cursor-col-resize:last-child]:opacity-0 [&[data-last-col=left]_div.cursor-col-resize:last-child]:opacity-0 [&[data-pinned=right]:last-child_div.cursor-col-resize:last-child]:opacity-0'
-                      colSpan={header.colSpan}
-                      style={{ ...getPinningStyles(column) }}
-                      data-pinned={isPinned || undefined}
-                      data-last-col={isLastLeftPinned ? 'left' : isFirstRightPinned ? 'right' : undefined}
-                    >
-                      <div className='flex items-center justify-between gap-2'>
-                        <span className='truncate'>
-                          {header.isPlaceholder
-                            ? null
-                            : flexRender(header.column.columnDef.header, header.getContext())}
-                        </span>
+        return {
+          className:
+            'data-pinned:bg-muted/90 relative h-10 truncate data-pinned:backdrop-blur-xs [&:not([data-pinned]):has(+[data-pinned])_div.cursor-col-resize:last-child]:opacity-0 [&[data-last-col=left]_div.cursor-col-resize:last-child]:opacity-0 [&[data-pinned=right]:last-child_div.cursor-col-resize:last-child]:opacity-0',
+          colSpan: header.colSpan,
+          style: getPinningStyles(column),
+          'data-pinned': isPinned || undefined,
+          'data-last-col': isLastLeftPinned ? 'left' : isFirstRightPinned ? 'right' : undefined
+        }
+      }}
+      getBodyCellProps={cell => {
+        const { column } = cell
+        const isPinned = column.getIsPinned()
+        const isLastLeftPinned = isPinned === 'left' && column.getIsLastColumn('left')
+        const isFirstRightPinned = isPinned === 'right' && column.getIsFirstColumn('right')
 
-                        {!header.isPlaceholder &&
-                          header.column.getCanPin() &&
-                          (header.column.getIsPinned() ? (
-                            <Button
-                              size='icon'
-                              variant='ghost'
-                              className='-mr-1 size-7'
-                              onClick={() => header.column.pin(false)}
-                              aria-label={`Unpin ${header.column.columnDef.header as string} column`}
-                              title={`Unpin ${header.column.columnDef.header as string} column`}
-                            >
-                              <PinOffIcon className='opacity-60' aria-hidden='true' />
-                            </Button>
-                          ) : (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger
-                                render={
-                                  <Button
-                                    size='icon'
-                                    variant='ghost'
-                                    className='-mr-1 size-7'
-                                    aria-label={`Pin options for ${header.column.columnDef.header as string} column`}
-                                    title={`Pin options for ${header.column.columnDef.header as string} column`}
-                                  >
-                                    <EllipsisIcon className='opacity-60' aria-hidden='true' />
-                                  </Button>
-                                }
-                              />
-                              <DropdownMenuContent align='end' className='w-35'>
-                                <DropdownMenuItem onClick={() => header.column.pin('left')}>
-                                  <ArrowLeftFromLineIcon size={16} className='opacity-60' aria-hidden='true' />
-                                  Stick to left
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => header.column.pin('right')}>
-                                  <ArrowRightFromLineIcon size={16} className='opacity-60' aria-hidden='true' />
-                                  Stick to right
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          ))}
-                      </div>
-                    </TableHead>
-                  )
-                })}
-              </TableRow>
-            ))}
-          </TableHeader>
-          <TableBody>
-            {table.getRowModel().rows?.length ? (
-              table.getRowModel().rows.map(row => (
-                <TableRow key={row.id} data-state={row.getIsSelected() && 'selected'}>
-                  {row.getVisibleCells().map(cell => {
-                    const { column } = cell
-                    const isPinned = column.getIsPinned()
-                    const isLastLeftPinned = isPinned === 'left' && column.getIsLastColumn('left')
-                    const isFirstRightPinned = isPinned === 'right' && column.getIsFirstColumn('right')
-
-                    return (
-                      <TableCell
-                        key={cell.id}
-                        className='data-pinned:bg-background/90 truncate data-pinned:backdrop-blur-xs'
-                        style={{ ...getPinningStyles(column) }}
-                        data-pinned={isPinned || undefined}
-                        data-last-col={isLastLeftPinned ? 'left' : isFirstRightPinned ? 'right' : undefined}
-                      >
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </TableCell>
-                    )
-                  })}
-                </TableRow>
-              ))
-            ) : (
-              <TableRow>
-                <TableCell colSpan={columns.length} className='h-24 text-center'>
-                  No results.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
-    </div>
+        return {
+          className: 'data-pinned:bg-background/90 truncate data-pinned:backdrop-blur-xs',
+          style: getPinningStyles(column),
+          'data-pinned': isPinned || undefined,
+          'data-last-col': isLastLeftPinned ? 'left' : isFirstRightPinned ? 'right' : undefined
+        }
+      }}
+    />
   )
 }
 

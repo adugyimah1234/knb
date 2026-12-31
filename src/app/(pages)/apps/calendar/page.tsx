@@ -1,9 +1,5 @@
-'use client'
+import { redirect } from 'next/navigation'
 
-import { EventCalendar } from '@/views/apps/calendar'
-
-const CalendarApp = () => {
-  return <EventCalendar />
-}
+const CalendarApp = () => redirect('/workforce')
 
 export default CalendarApp

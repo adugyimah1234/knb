@@ -1,7 +1,5 @@
-import Register from '@/views/pages/auth/register'
+import { redirect } from 'next/navigation'
 
-const RegisterPage = () => {
-  return <Register />
-}
+const RegisterPage = () => redirect('/pages/auth/login')
 
 export default RegisterPage

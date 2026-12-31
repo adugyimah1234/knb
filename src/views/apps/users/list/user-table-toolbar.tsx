@@ -12,23 +12,13 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-
-const ROWS_PER_PAGE_OPTIONS = [10, 25, 50, 100]
-
-const ROWS_PER_PAGE_ITEMS = ROWS_PER_PAGE_OPTIONS.map(option => ({
-  label: String(option),
-  value: String(option)
-}))
 
 export interface UserTableToolbarProps {
   search: string
-  rowsPerPage: number
   onSearch: (search: string) => void
-  onRowsPerPageChange: (rowsPerPage: number) => void
 }
 
-export function UserTableToolbar({ search, rowsPerPage, onSearch, onRowsPerPageChange }: UserTableToolbarProps) {
+export function UserTableToolbar({ search, onSearch }: UserTableToolbarProps) {
   return (
     <div className='flex gap-4 p-6 max-sm:flex-col sm:items-center sm:justify-between'>
       <div className='w-full max-w-2xs'>
@@ -50,34 +40,6 @@ export function UserTableToolbar({ search, rowsPerPage, onSearch, onRowsPerPageC
       </div>
 
       <div className='flex flex-wrap items-center gap-2 sm:justify-between'>
-        <div className='flex items-center gap-2'>
-          <Label htmlFor='rows-per-page' className='sr-only'>
-            Show
-          </Label>
-          <Select
-            items={ROWS_PER_PAGE_ITEMS}
-            value={String(rowsPerPage)}
-            onValueChange={(value: string | null) => {
-              if (value) {
-                onRowsPerPageChange(Number(value))
-              }
-            }}
-          >
-            <SelectTrigger id='rows-per-page' className='w-fit whitespace-nowrap'>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {ROWS_PER_PAGE_OPTIONS.map(option => (
-                  <SelectItem key={option} value={String(option)}>
-                    {option}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </div>
-
         <DropdownMenu>
           <DropdownMenuTrigger
             render={

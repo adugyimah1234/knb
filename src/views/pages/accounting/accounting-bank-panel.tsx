@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataTable } from '@/components/shared/data-table-shell'
 import {
   createBankLedgerAccount,
   getBankLedgerAccounts,
@@ -410,39 +410,69 @@ const AccountingBankPanel = ({ accounts, onAuthError, onRefresh }: Props) => {
                   </div>
                   <Badge variant={statement.status === 'reconciled' ? 'secondary' : 'outline'}>{statement.status}</Badge>
                 </div>
-                <div className='overflow-x-auto'>
-                  <Table>
-                    <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Reference / description</TableHead><TableHead className='text-right'>Amount</TableHead><TableHead>Match</TableHead><TableHead>Ledger line</TableHead><TableHead>Action</TableHead></TableRow></TableHeader>
-                    <TableBody>
-                      {(statement.lines ?? []).map(line => {
+                <DataTable
+                  data={statement.lines ?? []}
+                  columns={[
+                    { accessorKey: 'transaction_date', header: 'Date', cell: ({ row }) => row.original.transaction_date.slice(0, 10) },
+                    {
+                      id: 'description',
+                      header: 'Reference / description',
+                      cell: ({ row }) => (
+                        <div>
+                          <p>{row.original.description ?? '—'}</p>
+                          <p className='text-muted-foreground text-xs'>{row.original.reference ?? ''}</p>
+                        </div>
+                      )
+                    },
+                    {
+                      accessorKey: 'amount',
+                      header: 'Amount',
+                      cell: ({ row }) => <span className='font-mono tabular-nums'>{amountText(row.original.amount)}</span>
+                    },
+                    {
+                      accessorKey: 'journal_entry_line_id',
+                      header: 'Match',
+                      cell: ({ row }) => (
+                        <Badge variant={row.original.journal_entry_line_id ? 'secondary' : 'outline'}>
+                          {row.original.journal_entry_line_id ? 'matched' : 'unmatched'}
+                        </Badge>
+                      )
+                    },
+                    {
+                      id: 'ledger-line',
+                      header: 'Ledger line',
+                      cell: ({ row }) => {
+                        const line = row.original
                         const candidates = candidatesForLine(line)
 
-                        return (
-                          <TableRow key={line.id}>
-                            <TableCell>{line.transaction_date.slice(0, 10)}</TableCell>
-                            <TableCell><p>{line.description ?? '—'}</p><p className='text-muted-foreground text-xs'>{line.reference ?? ''}</p></TableCell>
-                            <TableCell className='text-right font-mono tabular-nums'>{amountText(line.amount)}</TableCell>
-                            <TableCell><Badge variant={line.journal_entry_line_id ? 'secondary' : 'outline'}>{line.journal_entry_line_id ? 'matched' : 'unmatched'}</Badge></TableCell>
-                            <TableCell>
-                              {line.journal_entry_line_id ? (
-                                <span className='font-mono text-xs'>{line.journal_entry_line?.entry?.entry_number ?? `Line ${line.journal_entry_line_id}`}</span>
-                              ) : (
-                                <Select value={matchSelections[line.id] ?? ''} onValueChange={value => value && setMatchSelections(current => ({ ...current, [line.id]: value }))}>
-                                  <SelectTrigger className='w-full min-w-64'><SelectValue placeholder={candidates.length ? 'Choose exact amount/date match' : 'No exact ledger match'} /></SelectTrigger>
-                                  <SelectContent><SelectGroup>
-                                    {candidates.map(({ entry, journalLine }) => <SelectItem key={journalLine.id} value={String(journalLine.id)}>{entry.entry_number} · {entry.entry_date.slice(0, 10)} · {journalLine.description ?? entry.description}</SelectItem>)}
-                                  </SelectGroup></SelectContent>
-                                </Select>
-                              )}
-                            </TableCell>
-                            <TableCell>{!line.journal_entry_line_id && statement.status === 'imported' ? <Button size='sm' variant='outline' onClick={() => void matchLine(line.id)} disabled={saving || !matchSelections[line.id]}>Match</Button> : '—'}</TableCell>
-                          </TableRow>
+                        return line.journal_entry_line_id ? (
+                          <span className='font-mono text-xs'>{line.journal_entry_line?.entry?.entry_number ?? `Line ${line.journal_entry_line_id}`}</span>
+                        ) : (
+                          <Select value={matchSelections[line.id] ?? ''} onValueChange={value => value && setMatchSelections(current => ({ ...current, [line.id]: value }))}>
+                            <SelectTrigger className='w-full min-w-64'><SelectValue placeholder={candidates.length ? 'Choose exact amount/date match' : 'No exact ledger match'} /></SelectTrigger>
+                            <SelectContent><SelectGroup>
+                              {candidates.map(({ entry, journalLine }) => <SelectItem key={journalLine.id} value={String(journalLine.id)}>{entry.entry_number} · {entry.entry_date.slice(0, 10)} · {journalLine.description ?? entry.description}</SelectItem>)}
+                            </SelectGroup></SelectContent>
+                          </Select>
                         )
-                      })}
-                      {!statement.lines?.length && <TableRow><TableCell colSpan={6} className='text-muted-foreground h-16 text-center'>No statement transactions found.</TableCell></TableRow>}
-                    </TableBody>
-                  </Table>
-                </div>
+                      }
+                    },
+                    {
+                      id: 'actions',
+                      header: 'Action',
+                      enableHiding: false,
+                      cell: ({ row }) => !row.original.journal_entry_line_id && statement.status === 'imported'
+                        ? <Button size='sm' variant='outline' onClick={() => void matchLine(row.original.id)} disabled={saving || !matchSelections[row.original.id]}>Match</Button>
+                        : '—'
+                    }
+                  ]}
+                  tableOptions={{ getRowId: line => String(line.id) }}
+                  enableRowSelection={false}
+                  emptyState='No statement transactions found.'
+                  tableClassName='min-w-[840px]'
+                  getHeaderCellProps={header => ({ className: header.column.id === 'amount' ? 'text-right' : undefined })}
+                  getBodyCellProps={cell => ({ className: cell.column.id === 'amount' ? 'text-right' : undefined })}
+                />
                 {statement.status === 'imported' && (
                   <div className='flex flex-wrap items-center justify-between gap-3'>
                     <p className='text-muted-foreground text-xs'>Every transaction and every posted bank ledger line in the period must match. Opening plus transactions must equal closing.</p>

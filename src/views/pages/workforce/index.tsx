@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 
+import type { ColumnDef } from '@tanstack/react-table'
+import { getCoreRowModel, getPaginationRowModel, useReactTable } from '@tanstack/react-table'
 import { ArrowLeft, ArrowRight, CalendarClock, CalendarDays, Clock3, LoaderCircle, Pencil, Plus, RefreshCw, UserRound, UsersRound } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -11,13 +13,13 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { DataTableShell } from '@/components/shared/data-table-shell'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError, clearAccessToken, getAuthenticatedUser } from '@/lib/retail-api'
@@ -372,6 +374,73 @@ const WorkforcePage = () => {
     }
   }
 
+  const employeeColumns = useMemo<ColumnDef<EmployeeRecord>[]>(
+    () => [
+      { accessorKey: 'name', header: 'Employee', enableSorting: false, cell: ({ row }) => <div><div className='font-medium'>{row.original.name}</div><div className='text-xs text-muted-foreground'>{row.original.email}{row.original.phone ? ` · ${row.original.phone}` : ''}</div></div> },
+      { accessorKey: 'employee_profile.job_title', id: 'position', header: 'Position', enableSorting: false, cell: ({ row }) => <div><div>{row.original.employee_profile.job_title || '—'}</div><div className='text-xs text-muted-foreground'>{row.original.employee_profile.employee_number || 'No employee number'}</div></div> },
+      { accessorKey: 'employee_profile.department.name', id: 'department', header: 'Department', enableSorting: false, cell: ({ row }) => row.original.employee_profile.department?.name ?? '—' },
+      { accessorKey: 'employee_profile.store_location.name', id: 'location', header: 'Location', enableSorting: false, cell: ({ row }) => row.original.employee_profile.store_location?.name ?? '—' },
+      { accessorKey: 'employee_profile.employment_type', id: 'employment', header: 'Employment', enableSorting: false, cell: ({ row }) => <span className='capitalize'>{row.original.employee_profile.employment_type.replace('_', ' ')}</span> },
+      { accessorKey: 'is_active', header: 'Status', enableSorting: false, cell: ({ row }) => <Badge variant={row.original.is_active && !row.original.employee_profile.termination_date ? 'secondary' : 'outline'}>{row.original.is_active && !row.original.employee_profile.termination_date ? 'Active' : 'Inactive'}</Badge> }
+    ],
+    []
+  )
+
+  const assignmentColumns = useMemo<ColumnDef<ShiftAssignmentRecord>[]>(() => {
+    const columns: ColumnDef<ShiftAssignmentRecord>[] = [
+      { accessorKey: 'date', header: 'Date', enableSorting: false, cell: ({ row }) => displayDate(row.original.date) }
+    ]
+
+    if (canManageShifts) {
+      columns.push({
+        id: 'employee',
+        header: 'Employee',
+        enableSorting: false,
+        cell: ({ row }) => <div><div className='font-medium'>{row.original.user?.name ?? 'Staff member'}</div><div className='text-xs text-muted-foreground'>{row.original.user?.role ?? ''}</div></div>
+      })
+    }
+
+    columns.push(
+      { id: 'shift', header: 'Shift', enableSorting: false, cell: ({ row }) => <div><div className='font-medium'>{row.original.shift.name}</div>{row.original.note && <div className='max-w-48 truncate text-xs text-muted-foreground'>{row.original.note}</div>}</div> },
+      { id: 'hours', header: 'Hours', enableSorting: false, cell: ({ row }) => `${row.original.shift.starts_at.slice(0, 5)}–${row.original.shift.ends_at.slice(0, 5)}${row.original.shift.crosses_midnight ? ' (+1 day)' : ''}` },
+      { id: 'location', header: 'Location', enableSorting: false, cell: ({ row }) => row.original.store_location?.name ?? '—' },
+      { accessorKey: 'status', header: 'Status', enableSorting: false, cell: ({ row }) => <Badge variant={statusVariant(row.original.status)}>{row.original.status.replace('_', ' ')}</Badge> }
+    )
+
+    return columns
+  }, [canManageShifts])
+
+  const attendanceColumns = useMemo<ColumnDef<AttendanceRecord>[]>(() => {
+    const columns: ColumnDef<AttendanceRecord>[] = []
+
+    if (canViewTeam) {
+      columns.push({
+        id: 'employee',
+        header: 'Employee',
+        enableSorting: false,
+        cell: ({ row }) => <div><div className='font-medium'>{row.original.user?.name ?? 'Staff member'}</div><div className='text-xs text-muted-foreground'>{row.original.user?.email ?? ''}</div></div>
+      })
+    }
+
+    columns.push(
+      { accessorKey: 'clock_in_at', header: 'Date', enableSorting: false, cell: ({ row }) => displayDate(row.original.clock_in_at, { year: 'numeric', month: 'short', day: 'numeric' }) },
+      { accessorKey: 'clock_in_at', id: 'clock_in', header: 'Clock in', enableSorting: false, cell: ({ row }) => displayTime(row.original.clock_in_at) },
+      { accessorKey: 'clock_out_at', header: 'Clock out', enableSorting: false, cell: ({ row }) => displayTime(row.original.clock_out_at) },
+      { id: 'shift', header: 'Shift', enableSorting: false, cell: ({ row }) => row.original.shift_assignment?.shift?.name ?? 'Unassigned' },
+      { accessorKey: 'worked_minutes', header: 'Worked', enableSorting: false, cell: ({ row }) => duration(row.original.worked_minutes) },
+      { accessorKey: 'status', header: 'Status', enableSorting: false, cell: ({ row }) => <Badge variant={statusVariant(row.original.status)}>{row.original.status}</Badge> }
+    )
+
+    return columns
+  }, [canViewTeam])
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const employeeTable = useReactTable({ data: employees, columns: employeeColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: employee => String(employee.id) })
+
+  const assignmentTable = useReactTable({ data: visibleAssignments, columns: assignmentColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: assignment => String(assignment.id) })
+
+  const attendanceTable = useReactTable({ data: attendance, columns: attendanceColumns, getCoreRowModel: getCoreRowModel(), getPaginationRowModel: getPaginationRowModel(), getRowId: record => String(record.id) })
+
   const visibleTabs = [
     ...(canViewTeam ? [{ value: 'team', label: 'Team', icon: UsersRound }] : []),
     { value: 'schedule', label: canManageShifts ? 'Schedule' : 'My schedule', icon: CalendarDays },
@@ -411,25 +480,12 @@ const WorkforcePage = () => {
                 {canManageStaff && <Button variant='outline' render={<Link href='/settings' />} nativeButton={false}><UserRound data-icon='inline-start' />Manage staff profiles</Button>}
               </CardHeader>
               <CardContent>
-                <div className='overflow-x-auto'>
-                  <Table>
-                    <TableHeader><TableRow><TableHead>Employee</TableHead><TableHead>Position</TableHead><TableHead>Department</TableHead><TableHead>Location</TableHead><TableHead>Employment</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
-                    <TableBody>
-                      {loading ? Array.from({ length: 5 }, (_, row) => <TableRow key={row}>{Array.from({ length: 6 }, (_, cell) => <TableCell key={cell}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>) :
-                        employees.map(employee => (
-                          <TableRow key={employee.id}>
-                            <TableCell><div className='font-medium'>{employee.name}</div><div className='text-xs text-muted-foreground'>{employee.email}{employee.phone ? ` · ${employee.phone}` : ''}</div></TableCell>
-                            <TableCell><div>{employee.employee_profile.job_title || '—'}</div><div className='text-xs text-muted-foreground'>{employee.employee_profile.employee_number || 'No employee number'}</div></TableCell>
-                            <TableCell>{employee.employee_profile.department?.name ?? '—'}</TableCell>
-                            <TableCell>{employee.employee_profile.store_location?.name ?? '—'}</TableCell>
-                            <TableCell className='capitalize'>{employee.employee_profile.employment_type.replace('_', ' ')}</TableCell>
-                            <TableCell><Badge variant={employee.is_active && !employee.employee_profile.termination_date ? 'secondary' : 'outline'}>{employee.is_active && !employee.employee_profile.termination_date ? 'Active' : 'Inactive'}</Badge></TableCell>
-                          </TableRow>
-                        ))}
-                      {!loading && !employees.length && <TableRow><TableCell colSpan={6} className='py-12 text-center text-muted-foreground'>No employee profiles found. Create staff accounts and employee profiles in Settings.</TableCell></TableRow>}
-                    </TableBody>
-                  </Table>
-                </div>
+                <DataTableShell
+                  table={employeeTable}
+                  loading={loading}
+                  rowCount={employees.length}
+                  emptyState='No employee profiles found. Create staff accounts and employee profiles in Settings.'
+                />
               </CardContent>
             </Card>
           </TabsContent>
@@ -451,29 +507,18 @@ const WorkforcePage = () => {
                 </div>
               </CardHeader>
               <CardContent>
-                <div className='overflow-x-auto'>
-                  <Table>
-                    <TableHeader><TableRow><TableHead>Date</TableHead>{canManageShifts && <TableHead>Employee</TableHead>}<TableHead>Shift</TableHead><TableHead>Hours</TableHead><TableHead>Location</TableHead><TableHead>Status</TableHead>{canManageShifts && <TableHead className='text-right'>Actions</TableHead>}</TableRow></TableHeader>
-                    <TableBody>
-                      {loading ? Array.from({ length: 4 }, (_, row) => <TableRow key={row}>{Array.from({ length: canManageShifts ? 7 : 5 }, (_, cell) => <TableCell key={cell}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>) :
-                        visibleAssignments.map(assignment => (
-                          <TableRow key={assignment.id}>
-                            <TableCell>{displayDate(assignment.date)}</TableCell>
-                            {canManageShifts && <TableCell><div className='font-medium'>{assignment.user?.name ?? 'Staff member'}</div><div className='text-xs text-muted-foreground'>{assignment.user?.role ?? ''}</div></TableCell>}
-                            <TableCell><div className='font-medium'>{assignment.shift.name}</div>{assignment.note && <div className='max-w-48 truncate text-xs text-muted-foreground'>{assignment.note}</div>}</TableCell>
-                            <TableCell>{assignment.shift.starts_at.slice(0, 5)}–{assignment.shift.ends_at.slice(0, 5)}{assignment.shift.crosses_midnight ? ' (+1 day)' : ''}</TableCell>
-                            <TableCell>{assignment.store_location?.name ?? '—'}</TableCell>
-                            <TableCell><Badge variant={statusVariant(assignment.status)}>{assignment.status.replace('_', ' ')}</Badge></TableCell>
-                            {canManageShifts && <TableCell><div className='flex justify-end gap-2'>
-                              {assignment.status === 'scheduled' && assignment.date > today() && <Button size='sm' variant='outline' onClick={() => void changeAssignmentStatus(assignment, 'cancelled')}>Cancel</Button>}
-                              {assignment.status === 'scheduled' && assignment.date <= today() && <Button size='sm' variant='outline' onClick={() => void changeAssignmentStatus(assignment, 'no_show')}>No-show</Button>}
-                            </div></TableCell>}
-                          </TableRow>
-                        ))}
-                      {!loading && !visibleAssignments.length && <TableRow><TableCell colSpan={canManageShifts ? 7 : 5} className='py-12 text-center text-muted-foreground'>No shifts are scheduled for this week.</TableCell></TableRow>}
-                    </TableBody>
-                  </Table>
-                </div>
+                <DataTableShell
+                  table={assignmentTable}
+                  loading={loading}
+                  rowCount={visibleAssignments.length}
+                  emptyState='No shifts are scheduled for this week.'
+                  renderRowActions={canManageShifts ? row => (
+                    <>
+                      {row.original.status === 'scheduled' && row.original.date > today() && <DropdownMenuItem onClick={() => void changeAssignmentStatus(row.original, 'cancelled')}>Cancel shift</DropdownMenuItem>}
+                      {row.original.status === 'scheduled' && row.original.date <= today() && <DropdownMenuItem onClick={() => void changeAssignmentStatus(row.original, 'no_show')}>Mark as no-show</DropdownMenuItem>}
+                    </>
+                  ) : undefined}
+                />
               </CardContent>
             </Card>
 
@@ -539,26 +584,12 @@ const WorkforcePage = () => {
               <CardHeader><CardTitle>{canViewTeam ? 'Attendance register' : 'My attendance history'}</CardTitle><CardDescription>Clock-in/out records for the last 14 days.</CardDescription></CardHeader>
               <CardContent>
                 {attendanceError && <Alert variant='destructive' className='mb-4'><AlertTitle>Attendance records unavailable</AlertTitle><AlertDescription>{attendanceError}</AlertDescription></Alert>}
-                <div className='overflow-x-auto'>
-                  <Table>
-                    <TableHeader><TableRow>{canViewTeam && <TableHead>Employee</TableHead>}<TableHead>Date</TableHead><TableHead>Clock in</TableHead><TableHead>Clock out</TableHead><TableHead>Shift</TableHead><TableHead>Worked</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
-                    <TableBody>
-                      {loading ? Array.from({ length: 4 }, (_, row) => <TableRow key={row}>{Array.from({ length: canViewTeam ? 7 : 6 }, (_, cell) => <TableCell key={cell}><Skeleton className='h-5 w-full' /></TableCell>)}</TableRow>) :
-                        attendance.map(record => (
-                          <TableRow key={record.id}>
-                            {canViewTeam && <TableCell><div className='font-medium'>{record.user?.name ?? 'Staff member'}</div><div className='text-xs text-muted-foreground'>{record.user?.email ?? ''}</div></TableCell>}
-                            <TableCell>{displayDate(record.clock_in_at, { year: 'numeric', month: 'short', day: 'numeric' })}</TableCell>
-                            <TableCell>{displayTime(record.clock_in_at)}</TableCell>
-                            <TableCell>{displayTime(record.clock_out_at)}</TableCell>
-                            <TableCell>{record.shift_assignment?.shift?.name ?? 'Unassigned'}</TableCell>
-                            <TableCell>{duration(record.worked_minutes)}</TableCell>
-                            <TableCell><Badge variant={statusVariant(record.status)}>{record.status}</Badge></TableCell>
-                          </TableRow>
-                        ))}
-                      {!loading && !attendance.length && <TableRow><TableCell colSpan={canViewTeam ? 7 : 6} className='py-12 text-center text-muted-foreground'>No attendance has been recorded in the last two weeks.</TableCell></TableRow>}
-                    </TableBody>
-                  </Table>
-                </div>
+                <DataTableShell
+                  table={attendanceTable}
+                  loading={loading}
+                  rowCount={attendance.length}
+                  emptyState='No attendance has been recorded in the last two weeks.'
+                />
               </CardContent>
             </Card>
           </div>

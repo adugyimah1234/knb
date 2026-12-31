@@ -1,14 +1,17 @@
 'use client'
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 
-import { Building2, LoaderCircle, Pencil, Plus, Store } from 'lucide-react'
+import type { ColumnDef } from '@tanstack/react-table'
+import { getCoreRowModel, getPaginationRowModel, useReactTable } from '@tanstack/react-table'
+import { Building2, LoaderCircle, Plus, Store } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import {
   Dialog,
   DialogContent,
@@ -22,14 +25,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import {
   createAdminLocation,
   getAdminCurrencies,
@@ -95,7 +91,7 @@ const LocationSettingsTab = () => {
 
   useEffect(() => {
     // Load asynchronously on mount; state updates follow the API responses.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     void loadData()
   }, [loadData])
 
@@ -163,7 +159,7 @@ const LocationSettingsTab = () => {
     }
   }
 
-  const toggleLocationActive = async (location: StoreLocationRecord, isActive: boolean) => {
+  const toggleLocationActive = useCallback(async (location: StoreLocationRecord, isActive: boolean) => {
     setUpdatingId(location.id)
 
     try {
@@ -175,7 +171,71 @@ const LocationSettingsTab = () => {
     } finally {
       setUpdatingId(null)
     }
-  }
+  }, [loadData])
+
+  const locationColumns = useMemo<ColumnDef<StoreLocationRecord>[]>(
+    () => [
+      {
+        accessorKey: 'name',
+        header: 'Location',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <>
+            <div className='flex items-center gap-2 font-medium'>
+              {row.original.location_type === 'warehouse' ? <Building2 className='text-muted-foreground size-4' /> : <Store className='text-muted-foreground size-4' />}
+              {row.original.name}
+            </div>
+            <div className='text-muted-foreground text-xs'>{row.original.code} - {row.original.location_type}</div>
+          </>
+        )
+      },
+      {
+        id: 'contact',
+        header: 'Contact & address',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <>
+            <div>{row.original.phone || row.original.email || 'No contact details'}</div>
+            <div className='text-muted-foreground max-w-64 truncate text-xs'>
+              {[row.original.address, row.original.city, row.original.region].filter(Boolean).join(', ') || 'No address'}
+            </div>
+          </>
+        )
+      },
+      {
+        id: 'defaults',
+        header: 'Register defaults',
+        enableSorting: false,
+        cell: ({ row }) => <div>{row.original.currency} - {row.original.timezone}{row.original.is_primary && <Badge className='mt-1' variant='secondary'>Primary</Badge>}</div>
+      },
+      {
+        accessorKey: 'is_active',
+        header: 'Status',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex items-center gap-2'>
+            <Switch
+              aria-label={`${row.original.is_active ? 'Deactivate' : 'Activate'} ${row.original.name}`}
+              checked={row.original.is_active}
+              disabled={updatingId === row.original.id}
+              onCheckedChange={checked => void toggleLocationActive(row.original, Boolean(checked))}
+            />
+            <Badge variant={row.original.is_active ? 'default' : 'outline'}>{row.original.is_active ? 'Active' : 'Inactive'}</Badge>
+          </div>
+        )
+      }
+    ],
+    [toggleLocationActive, updatingId]
+  )
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const locationTable = useReactTable({
+    data: locations,
+    columns: locationColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getRowId: location => String(location.id)
+  })
 
   if (isLoading) {
     return (
@@ -224,79 +284,19 @@ const LocationSettingsTab = () => {
               deactivating the current primary.
             </AlertDescription>
           </Alert>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Location</TableHead>
-                <TableHead>Contact & address</TableHead>
-                <TableHead>Register defaults</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className='text-right'>Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {locations.map(location => (
-                <TableRow key={location.id}>
-                  <TableCell>
-                    <div className='flex items-center gap-2 font-medium'>
-                      {location.location_type === 'warehouse' ? (
-                        <Building2 className='text-muted-foreground size-4' />
-                      ) : (
-                        <Store className='text-muted-foreground size-4' />
-                      )}
-                      {location.name}
-                    </div>
-                    <div className='text-muted-foreground text-xs'>
-                      {location.code} - {location.location_type}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div>{location.phone || location.email || 'No contact details'}</div>
-                    <div className='text-muted-foreground max-w-64 truncate text-xs'>
-                      {[location.address, location.city, location.region].filter(Boolean).join(', ') || 'No address'}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div>{location.currency} - {location.timezone}</div>
-                    {location.is_primary && <Badge className='mt-1' variant='secondary'>Primary</Badge>}
-                  </TableCell>
-                  <TableCell>
-                    <div className='flex items-center gap-2'>
-                      <Switch
-                        aria-label={`${location.is_active ? 'Deactivate' : 'Activate'} ${location.name}`}
-                        checked={location.is_active}
-                        disabled={updatingId === location.id}
-                        onCheckedChange={checked => void toggleLocationActive(location, Boolean(checked))}
-                      />
-                      <Badge variant={location.is_active ? 'default' : 'outline'}>
-                        {location.is_active ? 'Active' : 'Inactive'}
-                      </Badge>
-                    </div>
-                  </TableCell>
-                  <TableCell className='text-right'>
-                    <Button variant='outline' size='sm' onClick={() => openEditLocation(location)}>
-                      <Pencil data-icon='inline-start' />
-                      Edit
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!locations.length && (
-                <TableRow>
-                  <TableCell colSpan={5} className='py-10 text-center'>
-                    <div className='flex flex-col items-center gap-2'>
-                      <Store className='text-muted-foreground size-5' />
-                      <span className='font-medium'>No store locations configured</span>
-                      <Button variant='link' onClick={openNewLocation}>
-                        Add the primary store
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
+          <DataTableShell
+            table={locationTable}
+            rowCount={locations.length}
+            emptyState={(
+              <div className='flex flex-col items-center gap-2'>
+                <Store className='text-muted-foreground size-5' />
+                <span className='font-medium'>No store locations configured</span>
+                <Button variant='link' onClick={openNewLocation}>Add the primary store</Button>
+              </div>
+            )}
+            renderRowActions={row => <DropdownMenuItem onClick={() => openEditLocation(row.original)}>Edit location</DropdownMenuItem>}
+          />
+          </CardContent>
       </Card>
 
       <Dialog

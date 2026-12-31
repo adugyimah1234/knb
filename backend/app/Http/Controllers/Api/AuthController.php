@@ -46,6 +46,31 @@ class AuthController extends Controller
         return response()->json(['data' => $this->userData($request->user())]);
     }
 
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        $user = $request->user();
+        $user->fill($data)->save();
+
+        return response()->json(['data' => $this->userData($user->refresh())]);
+    }
+
+    public function updatePassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'current_password:sanctum'],
+            'password' => ['required', 'string', 'min:12', 'confirmed', 'different:current_password'],
+        ]);
+
+        $request->user()->update(['password' => $data['password']]);
+
+        return response()->json(['data' => ['message' => 'Your password has been changed.']]);
+    }
+
     public function logout(Request $request): JsonResponse
     {
         $request->user()->currentAccessToken()?->delete();

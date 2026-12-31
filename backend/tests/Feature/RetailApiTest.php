@@ -83,6 +83,59 @@ class RetailApiTest extends TestCase
             ->assertJsonPath('data.transactionsToday', 0);
     }
 
+    public function test_authenticated_staff_can_update_their_own_profile_and_password(): void
+    {
+        $user = User::factory()->create([
+            'name' => 'Old Name',
+            'phone' => null,
+            'password' => 'current-password-2026',
+        ]);
+        $token = $user->createToken('profile-test')->plainTextToken;
+
+        $this->withToken($token)
+            ->patchJson('/api/auth/profile', [
+                'name' => 'Updated Name',
+                'phone' => '+233200000000',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Updated Name')
+            ->assertJsonPath('data.phone', '+233200000000')
+            ->assertJsonPath('data.email', $user->email);
+
+        $this->withToken($token)
+            ->putJson('/api/auth/password', [
+                'current_password' => 'current-password-2026',
+                'password' => 'new-secure-password-2026',
+                'password_confirmation' => 'new-secure-password-2026',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.message', 'Your password has been changed.');
+
+        $this->assertTrue(Hash::check('new-secure-password-2026', $user->refresh()->password));
+    }
+
+    public function test_staff_profile_and_password_updates_validate_input_and_require_authentication(): void
+    {
+        $this->patchJson('/api/auth/profile', ['name' => 'Unauthenticated'])
+            ->assertUnauthorized();
+        $this->putJson('/api/auth/password', [])
+            ->assertUnauthorized();
+
+        $user = User::factory()->create(['password' => 'current-password-2026']);
+        $token = $user->createToken('profile-validation-test')->plainTextToken;
+
+        $this->withToken($token)
+            ->patchJson('/api/auth/profile', ['name' => ''])
+            ->assertUnprocessable();
+        $this->withToken($token)
+            ->putJson('/api/auth/password', [
+                'current_password' => 'wrong-password',
+                'password' => 'new-secure-password-2026',
+                'password_confirmation' => 'new-secure-password-2026',
+            ])
+            ->assertUnprocessable();
+    }
+
     public function test_staff_password_reset_uses_configured_smtp_and_revokes_existing_tokens(): void
     {
         config(['retailpro.frontend_url' => 'https://dashboard.example.test']);

@@ -382,7 +382,7 @@ type ApiResponse<T> = {
   message?: string
 }
 
-type AuthenticatedUser = {
+export type AuthenticatedUser = {
   id: number
   name: string
   email: string
@@ -467,6 +467,11 @@ export const getAuthenticatedUser = () => {
   return null
 }
 
+export const saveAuthenticatedUser = (user: AuthenticatedUser) => {
+  window.sessionStorage.setItem('retailpro.user', JSON.stringify(user))
+  window.dispatchEvent(new Event('retailpro:auth-change'))
+}
+
 export const apiRequest = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
   const headers = new Headers(init.headers)
 
@@ -545,11 +550,31 @@ export const signIn = async (email: string, password: string) => {
   })
 
   saveAccessToken(result.token)
-  window.sessionStorage.setItem('retailpro.user', JSON.stringify(result.user))
-  window.dispatchEvent(new Event('retailpro:auth-change'))
+  saveAuthenticatedUser(result.user)
 
   return result.user
 }
+
+export const updateAuthenticatedProfile = async (profile: Pick<AuthenticatedUser, 'name' | 'phone'>) => {
+  const user = await apiRequest<AuthenticatedUser>('/auth/profile', {
+    method: 'PATCH',
+    body: JSON.stringify(profile),
+  })
+
+  saveAuthenticatedUser(user)
+
+  return user
+}
+
+export const updateAuthenticatedPassword = (currentPassword: string, password: string, passwordConfirmation: string) =>
+  apiRequest<{ message: string }>('/auth/password', {
+    method: 'PUT',
+    body: JSON.stringify({
+      current_password: currentPassword,
+      password,
+      password_confirmation: passwordConfirmation,
+    }),
+  })
 
 export const requestPasswordReset = (email: string) =>
   apiRequest<{ message: string }>('/auth/forgot-password', {
@@ -580,6 +605,7 @@ export const getInventoryReport = () => apiRequest<InventoryReport>('/reports/in
 
 export const getSales = (filters: {
   page: number
+  perPage?: number
   query?: string
   status?: SaleStatus | ''
   source?: SaleSource | ''
@@ -587,7 +613,7 @@ export const getSales = (filters: {
   from?: string
   to?: string
 }) => {
-  const search = new URLSearchParams({ per_page: '25', page: String(filters.page) })
+  const search = new URLSearchParams({ per_page: String(filters.perPage ?? 25), page: String(filters.page) })
 
   if (filters.query?.trim()) search.set('q', filters.query.trim())
   if (filters.status) search.set('status', filters.status)
@@ -669,8 +695,8 @@ export const getPosCustomerLoyalty = (customerId: number) =>
     points_balance: string
   }>(`/pos/customers/${customerId}/loyalty`)
 
-export const getCustomers = (filters: { page: number; query?: string }) => {
-  const search = new URLSearchParams({ per_page: '25', page: String(filters.page) })
+export const getCustomers = (filters: { page: number; perPage?: number; query?: string }) => {
+  const search = new URLSearchParams({ per_page: String(filters.perPage ?? 25), page: String(filters.page) })
 
   if (filters.query?.trim()) search.set('q', filters.query.trim())
 

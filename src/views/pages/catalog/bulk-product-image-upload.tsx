@@ -1,8 +1,9 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { Check, FileImage, LoaderCircle, Search, Upload, X } from 'lucide-react'
+import { getCoreRowModel, getPaginationRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -11,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import { getAllProducts, uploadProductMedia, type CatalogProduct } from '@/lib/catalog-inventory-api'
 
 type ImageRow = {
@@ -81,8 +82,108 @@ const BulkProductImageUpload = ({
       .slice(0, 100)
   }, [productSearch, products])
 
+  const updateProduct = useCallback((rowId: string, value: string) => {
+    setRows(current => current.map(row => row.id === rowId
+      ? { ...row, productId: value === 'unmatched' ? '' : value, matchedBy: value === 'unmatched' ? null : 'manual', error: undefined }
+      : row))
+  }, [])
+
   const readyCount = rows.filter(row => row.productId && row.status !== 'uploaded').length
   const uploadedCount = rows.filter(row => row.status === 'uploaded').length
+
+  const columns = useMemo<ColumnDef<ImageRow>[]>(() => [
+    {
+      accessorKey: 'file.name',
+      header: 'Image file',
+      cell: ({ row }) => (
+        <div className='flex min-w-0 flex-col gap-1'>
+          <span className='truncate font-medium'>{row.original.file.name}</span>
+          <span className='text-xs text-muted-foreground'>{(row.original.file.size / 1024 / 1024).toFixed(2)} MB</span>
+        </div>
+      )
+    },
+    {
+      id: 'product',
+      header: 'Matched product',
+      cell: ({ row }) => {
+        const imageRow = row.original
+        const product = productById.get(imageRow.productId)
+
+        return product ? (
+          <div className='flex min-w-0 flex-col gap-1'>
+            <span className='truncate'>{product.name}</span>
+            <span className='font-mono text-xs text-muted-foreground'>{product.sku}</span>
+          </div>
+        ) : (
+          <Select
+            value='unmatched'
+            onValueChange={value => updateProduct(imageRow.id, value ?? 'unmatched')}
+            disabled={uploading || imageRow.status === 'uploaded'}
+          >
+            <SelectTrigger aria-label={`Match ${imageRow.file.name} to a product`}><SelectValue placeholder='No matching product' /></SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value='unmatched'>Leave unmatched</SelectItem>
+                {filteredProducts.map(item => (
+                  <SelectItem key={item.id} value={String(item.id)}>{item.name} · {item.sku}</SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        )
+      }
+    },
+    {
+      accessorKey: 'matchedBy',
+      header: 'Match',
+      cell: ({ row }) => {
+        const { matchedBy } = row.original
+
+        return matchedBy === 'sku' ? <Badge variant='secondary'>SKU</Badge>
+          : matchedBy === 'barcode' ? <Badge variant='secondary'>Barcode</Badge>
+            : matchedBy === 'manual' ? <Badge variant='outline'>Manual</Badge>
+              : <span className='text-xs text-muted-foreground'>{productSearch.length < 2 ? 'Search to match' : 'No match yet'}</span>
+      }
+    },
+    {
+      accessorKey: 'status',
+      header: 'Status',
+      cell: ({ row }) => {
+        const imageRow = row.original
+        const product = productById.get(imageRow.productId)
+
+        return imageRow.status === 'uploaded' ? <Badge><Check data-icon='inline-start' /> Uploaded</Badge>
+          : imageRow.status === 'failed' ? <span className='text-xs text-destructive' title={imageRow.error}>Failed</span>
+            : product ? <span className='text-xs text-muted-foreground'>Ready</span> : <span className='text-xs text-muted-foreground'>Skipped</span>
+      }
+    },
+    {
+      id: 'actions',
+      header: '',
+      enableHiding: false,
+      cell: ({ row }) => (
+        <Button
+          type='button'
+          variant='ghost'
+          size='icon'
+          aria-label={`Remove ${row.original.file.name}`}
+          disabled={uploading || row.original.status === 'uploaded'}
+          onClick={() => setRows(current => current.filter(item => item.id !== row.original.id))}
+        >
+          <X />
+        </Button>
+      )
+    }
+  ], [filteredProducts, productById, productSearch.length, updateProduct, uploading])
+
+  const table = useReactTable({
+    data: rows,
+    columns,
+    getRowId: row => row.id,
+    getCoreRowModel: getCoreRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    initialState: { pagination: { pageSize: 10 } }
+  })
 
   const addFiles = (selectedFiles: File[]) => {
     setError(null)
@@ -119,12 +220,6 @@ const BulkProductImageUpload = ({
 
     setRows(current => [...current, ...nextRows])
     if (rejected) setError(`Only ${MAX_FILES} images can be queued at a time. ${rejected} file(s) were not added.`)
-  }
-
-  const updateProduct = (rowId: string, value: string) => {
-    setRows(current => current.map(row => row.id === rowId
-      ? { ...row, productId: value === 'unmatched' ? '' : value, matchedBy: value === 'unmatched' ? null : 'manual', error: undefined }
-      : row))
   }
 
   const upload = async () => {
@@ -235,62 +330,13 @@ const BulkProductImageUpload = ({
         {loadingProducts ? (
           <div className='flex flex-col gap-2'>{[0, 1, 2].map(item => <Skeleton key={item} className='h-12 w-full' />)}</div>
         ) : rows.length ? (
-          <div className='max-h-[42vh] overflow-auto rounded-md border'>
-            <Table>
-              <TableHeader><TableRow><TableHead>Image file</TableHead><TableHead>Matched product</TableHead><TableHead>Match</TableHead><TableHead>Status</TableHead><TableHead className='w-12' /></TableRow></TableHeader>
-              <TableBody>
-                {rows.map(row => {
-                  const product = productById.get(row.productId)
-
-                  return (
-                    <TableRow key={row.id}>
-                      <TableCell className='max-w-56'>
-                        <div className='flex min-w-0 flex-col gap-1'>
-                          <span className='truncate font-medium'>{row.file.name}</span>
-                          <span className='text-xs text-muted-foreground'>{(row.file.size / 1024 / 1024).toFixed(2)} MB</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className='min-w-60'>
-                        {product ? (
-                          <div className='flex min-w-0 flex-col gap-1'>
-                            <span className='truncate'>{product.name}</span>
-                            <span className='font-mono text-xs text-muted-foreground'>{product.sku}</span>
-                          </div>
-                        ) : (
-                          <Select value='unmatched' onValueChange={value => updateProduct(row.id, value ?? 'unmatched')} disabled={uploading || row.status === 'uploaded'}>
-                            <SelectTrigger aria-label={`Match ${row.file.name} to a product`}><SelectValue placeholder='No matching product' /></SelectTrigger>
-                            <SelectContent>
-                              <SelectGroup>
-                                <SelectItem value='unmatched'>Leave unmatched</SelectItem>
-                                {filteredProducts.map(item => (
-                                  <SelectItem key={item.id} value={String(item.id)}>{item.name} · {item.sku}</SelectItem>
-                                ))}
-                              </SelectGroup>
-                            </SelectContent>
-                          </Select>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {row.matchedBy === 'sku' ? <Badge variant='secondary'>SKU</Badge>
-                          : row.matchedBy === 'barcode' ? <Badge variant='secondary'>Barcode</Badge>
-                            : row.matchedBy === 'manual' ? <Badge variant='outline'>Manual</Badge>
-                              : <span className='text-xs text-muted-foreground'>{productSearch.length < 2 ? 'Search to match' : 'No match yet'}</span>}
-                      </TableCell>
-                      <TableCell>
-                        {row.status === 'uploaded' ? <Badge><Check data-icon='inline-start' /> Uploaded</Badge>
-                          : row.status === 'failed' ? <span className='text-xs text-destructive' title={row.error}>Failed</span>
-                            : product ? <span className='text-xs text-muted-foreground'>Ready</span> : <span className='text-xs text-muted-foreground'>Skipped</span>}
-                      </TableCell>
-                      <TableCell>
-                        <Button type='button' variant='ghost' size='icon' aria-label={`Remove ${row.file.name}`} disabled={uploading || row.status === 'uploaded'} onClick={() => setRows(current => current.filter(item => item.id !== row.id))}>
-                          <X />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
+          <div className='max-h-[42vh] overflow-auto'>
+            <DataTableShell
+              table={table}
+              enableRowSelection={false}
+              emptyState='No image files queued.'
+              tableClassName='min-w-[760px]'
+            />
           </div>
         ) : (
           <div className='flex min-h-40 flex-col items-center justify-center gap-2 rounded-lg border border-dashed bg-muted/20 p-6 text-center'>

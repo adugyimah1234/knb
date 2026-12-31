@@ -2,7 +2,6 @@
 
 // Component Imports
 import { Card } from '@/components/ui/card'
-import { UserPagination } from './user-pagination'
 import { UserTable } from './user-table'
 import { UserTableFilters } from './user-table-filters'
 import { UserTableToolbar } from './user-table-toolbar'
@@ -16,8 +15,6 @@ const UserListApp = () => {
     paginatedUsers,
     totalPages,
     totalFilteredCount,
-    showingFrom,
-    showingTo,
     rowsPerPage,
     currentPage,
     sorting,
@@ -34,28 +31,21 @@ const UserListApp = () => {
         <div className='w-full'>
           <div className='border-b'>
             <UserTableFilters filters={filters} onFilterChange={handleFilterChange} />
-            <UserTableToolbar
-              search={filters.search}
-              rowsPerPage={rowsPerPage}
-              onSearch={handleSearchChange}
-              onRowsPerPageChange={handleRowsPerPageChange}
-            />
             <UserTable
               paginatedUsers={paginatedUsers}
               totalPages={totalPages}
+              totalRows={totalFilteredCount}
+              currentPage={currentPage}
+              rowsPerPage={rowsPerPage}
               sorting={sorting}
               onSortingChange={handleSortingChange}
+              onPageChange={handlePageChange}
+              onRowsPerPageChange={handleRowsPerPageChange}
+              toolbarContent={
+                <UserTableToolbar search={filters.search} onSearch={handleSearchChange} />
+              }
             />
           </div>
-
-          <UserPagination
-            showingFrom={showingFrom}
-            showingTo={showingTo}
-            total={totalFilteredCount}
-            currentPage={currentPage}
-            totalPages={totalPages}
-            onPageChange={handlePageChange}
-          />
         </div>
       </Card>
     </div>

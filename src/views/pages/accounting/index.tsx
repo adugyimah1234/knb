@@ -37,7 +37,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataTable } from '@/components/shared/data-table-shell'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ApiError, clearAccessToken, getAccessToken } from '@/lib/retail-api'
 import AccountingBankPanel from './accounting-bank-panel'
@@ -672,39 +672,29 @@ const AccountingPage = () => {
                 <CardDescription>Posted income and expense accounts for the selected period.</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className='overflow-x-auto'>
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Account</TableHead>
-                        <TableHead>Type</TableHead>
-                        <TableHead className='text-right'>Amount</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {incomeStatement?.accounts.length ? (
-                        incomeStatement.accounts.map(account => (
-                          <TableRow key={account.ledger_account_id}>
-                            <TableCell>
-                              <span className='font-mono text-xs'>{account.code}</span>
-                              <span className='ml-2 font-medium'>{account.name}</span>
-                            </TableCell>
-                            <TableCell className='capitalize'>{account.type}</TableCell>
-                            <TableCell className='text-right font-mono tabular-nums'>
-                              {formatAmount(account.amount)}
-                            </TableCell>
-                          </TableRow>
-                        ))
-                      ) : (
-                        <TableRow>
-                          <TableCell colSpan={3} className='text-muted-foreground h-24 text-center'>
-                            {loading ? 'Loading statement…' : 'No posted income or expense entries in this period.'}
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
+                <DataTable
+                  data={incomeStatement?.accounts ?? []}
+                  columns={[
+                    {
+                      id: 'account',
+                      header: 'Account',
+                      cell: ({ row }) => (
+                        <div>
+                          <span className='font-mono text-xs'>{row.original.code}</span>
+                          <span className='ml-2 font-medium'>{row.original.name}</span>
+                        </div>
+                      )
+                    },
+                    { accessorKey: 'type', header: 'Type', cell: ({ row }) => <span className='capitalize'>{row.original.type}</span> },
+                    { accessorKey: 'amount', header: 'Amount', cell: ({ row }) => <span className='font-mono tabular-nums'>{formatAmount(row.original.amount)}</span> }
+                  ]}
+                  tableOptions={{ getRowId: account => String(account.ledger_account_id) }}
+                  loading={loading}
+                  enableRowSelection={false}
+                  emptyState='No posted income or expense entries in this period.'
+                  getHeaderCellProps={header => ({ className: header.column.id === 'amount' ? 'text-right' : undefined })}
+                  getBodyCellProps={cell => ({ className: cell.column.id === 'amount' ? 'text-right' : undefined })}
+                />
               </CardContent>
             </Card>
 
@@ -725,42 +715,30 @@ const AccountingPage = () => {
                     <Badge variant='destructive'>Out of balance</Badge>
                   )}
                 </div>
-                <div className='max-h-[360px] overflow-auto'>
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Account</TableHead>
-                        <TableHead className='text-right'>Debit</TableHead>
-                        <TableHead className='text-right'>Credit</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {trialBalance?.accounts
-                        .filter(account => Number(account.debit) || Number(account.credit))
-                        .map(account => (
-                          <TableRow key={account.ledger_account_id}>
-                            <TableCell>
-                              <span className='font-mono text-xs'>{account.code}</span>
-                              <span className='ml-2'>{account.name}</span>
-                            </TableCell>
-                            <TableCell className='text-right font-mono tabular-nums'>
-                              {formatAmount(account.debit)}
-                            </TableCell>
-                            <TableCell className='text-right font-mono tabular-nums'>
-                              {formatAmount(account.credit)}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      {!trialBalance?.accounts.some(account => Number(account.debit) || Number(account.credit)) && (
-                        <TableRow>
-                          <TableCell colSpan={3} className='text-muted-foreground h-24 text-center'>
-                            {loading ? 'Loading trial balance…' : 'No posted ledger balances yet.'}
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
+                <DataTable
+                  data={trialBalance?.accounts.filter(account => Number(account.debit) || Number(account.credit)) ?? []}
+                  columns={[
+                    {
+                      id: 'account',
+                      header: 'Account',
+                      cell: ({ row }) => (
+                        <div>
+                          <span className='font-mono text-xs'>{row.original.code}</span>
+                          <span className='ml-2'>{row.original.name}</span>
+                        </div>
+                      )
+                    },
+                    { accessorKey: 'debit', header: 'Debit', cell: ({ row }) => <span className='font-mono tabular-nums'>{formatAmount(row.original.debit)}</span> },
+                    { accessorKey: 'credit', header: 'Credit', cell: ({ row }) => <span className='font-mono tabular-nums'>{formatAmount(row.original.credit)}</span> }
+                  ]}
+                  tableOptions={{ getRowId: account => String(account.ledger_account_id) }}
+                  loading={loading}
+                  enableRowSelection={false}
+                  emptyState='No posted ledger balances yet.'
+                  className='max-h-[360px] overflow-auto'
+                  getHeaderCellProps={header => ({ className: ['debit', 'credit'].includes(header.column.id) ? 'text-right' : undefined })}
+                  getBodyCellProps={cell => ({ className: ['debit', 'credit'].includes(cell.column.id) ? 'text-right' : undefined })}
+                />
               </CardContent>
             </Card>
           </div>
@@ -812,72 +790,57 @@ const AccountingPage = () => {
                   </AlertDescription>
                 </Alert>
               )}
-              <div className='overflow-x-auto'>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Entry</TableHead>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Period</TableHead>
-                      <TableHead>Description</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className='text-right'>Debit total</TableHead>
-                      <TableHead className='text-right'>Action</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {journals.length ? (
-                      journals.map(journal => {
-                        const debitTotal = journal.lines.reduce((total, line) => total + Number(line.debit), 0)
-
-                        return (
-                          <TableRow key={journal.id}>
-                            <TableCell className='font-mono text-xs'>{journal.entry_number}</TableCell>
-                            <TableCell>{formatDate(journal.entry_date)}</TableCell>
-                            <TableCell>{journal.fiscal_period?.name ?? '—'}</TableCell>
-                            <TableCell className='max-w-64 truncate'>{journal.description}</TableCell>
-                            <TableCell>
-                              <Badge variant={statusVariant(journal.status)}>{journal.status}</Badge>
-                            </TableCell>
-                            <TableCell className='text-right font-mono tabular-nums'>
-                              {formatAmount(debitTotal)}
-                            </TableCell>
-                            <TableCell className='text-right'>
-                              <div className='flex justify-end gap-2'>
-                                <Button size='sm' variant='ghost' onClick={() => void openAttachments(journal)}>
-                                  <Paperclip data-icon='inline-start' />
-                                  Files
-                                </Button>
-                                {journal.status === 'draft' && (
-                                  <Button
-                                    size='sm'
-                                    variant='outline'
-                                    onClick={() => void postJournal(journal)}
-                                    disabled={actionId === journal.id}
-                                  >
-                                    {actionId === journal.id ? (
-                                      <LoaderCircle className='animate-spin' data-icon='inline-start' />
-                                    ) : (
-                                      <Check data-icon='inline-start' />
-                                    )}
-                                    Post
-                                  </Button>
-                                )}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })
-                    ) : (
-                      <TableRow>
-                        <TableCell colSpan={7} className='text-muted-foreground h-24 text-center'>
-                          {loading ? 'Loading journal entries…' : 'No journal entries found.'}
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
+              <DataTable
+                data={journals}
+                columns={[
+                  { accessorKey: 'entry_number', header: 'Entry' },
+                  { accessorKey: 'entry_date', header: 'Date', cell: ({ row }) => formatDate(row.original.entry_date) },
+                  { id: 'period', header: 'Period', accessorFn: journal => journal.fiscal_period?.name ?? '—' },
+                  { accessorKey: 'description', header: 'Description', cell: ({ row }) => <span className='block max-w-64 truncate'>{row.original.description}</span> },
+                  { accessorKey: 'status', header: 'Status', cell: ({ row }) => <Badge variant={statusVariant(row.original.status)}>{row.original.status}</Badge> },
+                  {
+                    id: 'debit-total',
+                    header: 'Debit total',
+                    accessorFn: journal => journal.lines.reduce((total, line) => total + Number(line.debit), 0),
+                    cell: ({ row }) => <span className='font-mono tabular-nums'>{formatAmount(row.original.lines.reduce((total, line) => total + Number(line.debit), 0))}</span>
+                  },
+                  {
+                    id: 'actions',
+                    header: 'Action',
+                    enableHiding: false,
+                    cell: ({ row }) => (
+                      <div className='flex justify-end gap-2'>
+                        <Button size='sm' variant='ghost' onClick={() => void openAttachments(row.original)}>
+                          <Paperclip data-icon='inline-start' />
+                          Files
+                        </Button>
+                        {row.original.status === 'draft' && (
+                          <Button
+                            size='sm'
+                            variant='outline'
+                            onClick={() => void postJournal(row.original)}
+                            disabled={actionId === row.original.id}
+                          >
+                            {actionId === row.original.id ? (
+                              <LoaderCircle className='animate-spin' data-icon='inline-start' />
+                            ) : (
+                              <Check data-icon='inline-start' />
+                            )}
+                            Post
+                          </Button>
+                        )}
+                      </div>
+                    )
+                  }
+                ]}
+                tableOptions={{ getRowId: journal => String(journal.id) }}
+                loading={loading}
+                enableRowSelection={false}
+                emptyState='No journal entries found.'
+                tableClassName='min-w-[980px]'
+                getHeaderCellProps={header => ({ className: header.column.id === 'debit-total' ? 'text-right' : undefined })}
+                getBodyCellProps={cell => ({ className: cell.column.id === 'debit-total' ? 'text-right' : undefined })}
+              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -902,43 +865,29 @@ const AccountingPage = () => {
               </Button>
             </CardHeader>
             <CardContent>
-              <div className='max-h-[520px] overflow-auto'>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Code / account</TableHead>
-                      <TableHead>Type</TableHead>
-                      <TableHead>Currency</TableHead>
-                      <TableHead>Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {accounts.length ? (
-                      accounts.map(account => (
-                        <TableRow key={account.id}>
-                          <TableCell>
-                            <span className='font-mono text-xs'>{account.code}</span>
-                            <span className='ml-2 font-medium'>{account.name}</span>
-                          </TableCell>
-                          <TableCell className='capitalize'>{account.type}</TableCell>
-                          <TableCell>{account.currency}</TableCell>
-                          <TableCell>
-                            <Badge variant={account.is_active ? 'secondary' : 'outline'}>
-                              {account.is_active ? 'Active' : 'Inactive'}
-                            </Badge>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    ) : (
-                      <TableRow>
-                        <TableCell colSpan={4} className='text-muted-foreground h-24 text-center'>
-                          {loading ? 'Loading accounts…' : 'No ledger accounts configured.'}
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
+              <DataTable
+                data={accounts}
+                columns={[
+                  {
+                    id: 'account',
+                    header: 'Code / account',
+                    cell: ({ row }) => (
+                      <div>
+                        <span className='font-mono text-xs'>{row.original.code}</span>
+                        <span className='ml-2 font-medium'>{row.original.name}</span>
+                      </div>
+                    )
+                  },
+                  { accessorKey: 'type', header: 'Type', cell: ({ row }) => <span className='capitalize'>{row.original.type}</span> },
+                  { accessorKey: 'currency', header: 'Currency' },
+                  { accessorKey: 'is_active', header: 'Status', cell: ({ row }) => <Badge variant={row.original.is_active ? 'secondary' : 'outline'}>{row.original.is_active ? 'Active' : 'Inactive'}</Badge> }
+                ]}
+                tableOptions={{ getRowId: account => String(account.id) }}
+                loading={loading}
+                enableRowSelection={false}
+                emptyState='No ledger accounts configured.'
+                className='max-h-[520px] overflow-auto'
+              />
             </CardContent>
           </Card>
 
@@ -963,51 +912,30 @@ const AccountingPage = () => {
               </Button>
             </CardHeader>
             <CardContent>
-              <div className='overflow-x-auto'>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Period</TableHead>
-                      <TableHead>Dates</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className='text-right'>Action</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {periods.length ? (
-                      periods.map(period => (
-                        <TableRow key={period.id}>
-                          <TableCell className='font-medium'>{period.name}</TableCell>
-                          <TableCell>
-                            {formatDate(period.starts_on)} – {formatDate(period.ends_on)}
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant={statusVariant(period.status)}>{period.status}</Badge>
-                          </TableCell>
-                          <TableCell className='text-right'>
-                            {period.status === 'open' && (
-                              <Button
-                                size='sm'
-                                variant='outline'
-                                onClick={() => void closePeriod(period)}
-                                disabled={actionId === period.id}
-                              >
-                                Close
-                              </Button>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    ) : (
-                      <TableRow>
-                        <TableCell colSpan={4} className='text-muted-foreground h-24 text-center'>
-                          {loading ? 'Loading fiscal periods…' : 'No fiscal periods configured.'}
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
+              <DataTable
+                data={periods}
+                columns={[
+                  { accessorKey: 'name', header: 'Period' },
+                  { id: 'dates', header: 'Dates', accessorFn: period => `${formatDate(period.starts_on)} – ${formatDate(period.ends_on)}` },
+                  { accessorKey: 'status', header: 'Status', cell: ({ row }) => <Badge variant={statusVariant(row.original.status)}>{row.original.status}</Badge> },
+                  {
+                    id: 'actions',
+                    header: 'Action',
+                    enableHiding: false,
+                    cell: ({ row }) => row.original.status === 'open' ? (
+                      <Button size='sm' variant='outline' onClick={() => void closePeriod(row.original)} disabled={actionId === row.original.id}>
+                        Close
+                      </Button>
+                    ) : null
+                  }
+                ]}
+                tableOptions={{ getRowId: period => String(period.id) }}
+                loading={loading}
+                enableRowSelection={false}
+                emptyState='No fiscal periods configured.'
+                getHeaderCellProps={header => ({ className: header.column.id === 'actions' ? 'text-right' : undefined })}
+                getBodyCellProps={cell => ({ className: cell.column.id === 'actions' ? 'text-right' : undefined })}
+              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -1031,51 +959,35 @@ const AccountingPage = () => {
               </Button>
             </CardHeader>
             <CardContent>
-              <div className='overflow-x-auto'>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Event</TableHead>
-                      <TableHead>Amount</TableHead>
-                      <TableHead>Side</TableHead>
-                      <TableHead>Account</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className='text-right'>Manage</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {rules.length ? (
-                      rules.map(rule => (
-                        <TableRow key={rule.id}>
-                          <TableCell>{rule.event_key === 'sale_paid' ? 'Sale paid' : 'Payroll paid'}</TableCell>
-                          <TableCell>{rule.amount_key.replaceAll('_', ' ')}</TableCell>
-                          <TableCell className='capitalize'>{rule.side}</TableCell>
-                          <TableCell>{rule.account ? `${rule.account.code} · ${rule.account.name}` : '—'}</TableCell>
-                          <TableCell>
-                            <Badge variant={rule.is_active ? 'secondary' : 'outline'}>
-                              {rule.is_active ? 'Active' : 'Inactive'}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className='text-right'>
-                            <Switch
-                              checked={rule.is_active}
-                              onCheckedChange={checked => void changeRuleStatus(rule, checked)}
-                              disabled={actionId === rule.id}
-                              aria-label={`${rule.is_active ? 'Disable' : 'Enable'} ${rule.amount_key} rule`}
-                            />
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    ) : (
-                      <TableRow>
-                        <TableCell colSpan={6} className='text-muted-foreground h-24 text-center'>
-                          {loading ? 'Loading posting rules…' : 'No automatic posting rules configured.'}
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
+              <DataTable
+                data={rules}
+                columns={[
+                  { accessorKey: 'event_key', header: 'Event', cell: ({ row }) => row.original.event_key === 'sale_paid' ? 'Sale paid' : 'Payroll paid' },
+                  { accessorKey: 'amount_key', header: 'Amount', cell: ({ row }) => row.original.amount_key.replaceAll('_', ' ') },
+                  { accessorKey: 'side', header: 'Side', cell: ({ row }) => <span className='capitalize'>{row.original.side}</span> },
+                  { id: 'account', header: 'Account', accessorFn: rule => rule.account ? `${rule.account.code} · ${rule.account.name}` : '—' },
+                  { accessorKey: 'is_active', header: 'Status', cell: ({ row }) => <Badge variant={row.original.is_active ? 'secondary' : 'outline'}>{row.original.is_active ? 'Active' : 'Inactive'}</Badge> },
+                  {
+                    id: 'manage',
+                    header: 'Manage',
+                    enableHiding: false,
+                    cell: ({ row }) => (
+                      <Switch
+                        checked={row.original.is_active}
+                        onCheckedChange={checked => void changeRuleStatus(row.original, checked)}
+                        disabled={actionId === row.original.id}
+                        aria-label={`${row.original.is_active ? 'Disable' : 'Enable'} ${row.original.amount_key} rule`}
+                      />
+                    )
+                  }
+                ]}
+                tableOptions={{ getRowId: rule => String(rule.id) }}
+                loading={loading}
+                enableRowSelection={false}
+                emptyState='No automatic posting rules configured.'
+                getHeaderCellProps={header => ({ className: header.column.id === 'manage' ? 'text-right' : undefined })}
+                getBodyCellProps={cell => ({ className: cell.column.id === 'manage' ? 'text-right' : undefined })}
+              />
             </CardContent>
           </Card>
 
@@ -1088,58 +1000,34 @@ const AccountingPage = () => {
               <CardDescription>Resolve missing or invalid rule configuration, then retry the event.</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className='overflow-x-auto'>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Event</TableHead>
-                      <TableHead>Source</TableHead>
-                      <TableHead>Occurred</TableHead>
-                      <TableHead>Attempts</TableHead>
-                      <TableHead>Last error</TableHead>
-                      <TableHead className='text-right'>Action</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {events.length ? (
-                      events.map(postingEvent => (
-                        <TableRow key={postingEvent.id}>
-                          <TableCell className='font-medium'>{postingEvent.event_key.replaceAll('_', ' ')}</TableCell>
-                          <TableCell className='font-mono text-xs'>
-                            {postingEvent.source_type.split('\\').pop()} #{postingEvent.source_id}
-                          </TableCell>
-                          <TableCell>{formatDate(postingEvent.occurred_on)}</TableCell>
-                          <TableCell className='tabular-nums'>{postingEvent.attempts}</TableCell>
-                          <TableCell className='text-muted-foreground max-w-72 text-sm'>
-                            {postingEvent.last_error ?? 'No error details'}
-                          </TableCell>
-                          <TableCell className='text-right'>
-                            <Button
-                              size='sm'
-                              variant='outline'
-                              onClick={() => void retryEvent(postingEvent)}
-                              disabled={actionId === postingEvent.id}
-                            >
-                              {actionId === postingEvent.id ? (
-                                <LoaderCircle className='animate-spin' data-icon='inline-start' />
-                              ) : (
-                                <RefreshCw data-icon='inline-start' />
-                              )}
-                              Retry
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    ) : (
-                      <TableRow>
-                        <TableCell colSpan={6} className='text-muted-foreground h-24 text-center'>
-                          {loading ? 'Loading posting events…' : 'No pending posting exceptions.'}
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
+              <DataTable
+                data={events}
+                columns={[
+                  { accessorKey: 'event_key', header: 'Event', cell: ({ row }) => <span className='font-medium'>{row.original.event_key.replaceAll('_', ' ')}</span> },
+                  { id: 'source', header: 'Source', accessorFn: event => `${event.source_type.split('\\').pop()} #${event.source_id}`, cell: ({ row }) => <span className='font-mono text-xs'>{row.original.source_type.split('\\').pop()} #{row.original.source_id}</span> },
+                  { accessorKey: 'occurred_on', header: 'Occurred', cell: ({ row }) => formatDate(row.original.occurred_on) },
+                  { accessorKey: 'attempts', header: 'Attempts', cell: ({ row }) => <span className='tabular-nums'>{row.original.attempts}</span> },
+                  { accessorKey: 'last_error', header: 'Last error', cell: ({ row }) => <span className='block max-w-72 text-sm text-muted-foreground'>{row.original.last_error ?? 'No error details'}</span> },
+                  {
+                    id: 'actions',
+                    header: 'Action',
+                    enableHiding: false,
+                    cell: ({ row }) => (
+                      <Button size='sm' variant='outline' onClick={() => void retryEvent(row.original)} disabled={actionId === row.original.id}>
+                        {actionId === row.original.id ? <LoaderCircle className='animate-spin' data-icon='inline-start' /> : <RefreshCw data-icon='inline-start' />}
+                        Retry
+                      </Button>
+                    )
+                  }
+                ]}
+                tableOptions={{ getRowId: postingEvent => String(postingEvent.id) }}
+                loading={loading}
+                enableRowSelection={false}
+                emptyState='No pending posting exceptions.'
+                tableClassName='min-w-[880px]'
+                getHeaderCellProps={header => ({ className: header.column.id === 'actions' ? 'text-right' : undefined })}
+                getBodyCellProps={cell => ({ className: cell.column.id === 'actions' ? 'text-right' : undefined })}
+              />
             </CardContent>
           </Card>
         </TabsContent>

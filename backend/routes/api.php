@@ -184,6 +184,8 @@ Route::prefix('integration/v1')->group(function () {
 Route::middleware(['auth:sanctum', 'active.staff'])->group(function () {
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::get('/auth/me', [AuthController::class, 'me']);
+    Route::patch('/auth/profile', [AuthController::class, 'updateProfile']);
+    Route::put('/auth/password', [AuthController::class, 'updatePassword']);
     Route::get('/dashboard', DashboardController::class)->middleware('permission:dashboard.overview.view');
     Route::get('/pos/bootstrap', PosBootstrapController::class)->middleware('permission:pos.checkout.view');
     Route::get('/pos/customers/{customer}/loyalty', [LoyaltyController::class, 'posSummary'])->middleware('permission:pos.checkout.view');

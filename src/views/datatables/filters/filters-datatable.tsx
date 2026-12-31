@@ -4,7 +4,6 @@ import { useId, useMemo, useState } from 'react'
 
 import type { Column, ColumnDef, ColumnFiltersState, RowData, SortingState } from '@tanstack/react-table'
 import {
-  flexRender,
   getCoreRowModel,
   getFacetedMinMaxValues,
   getFacetedRowModel,
@@ -18,11 +17,10 @@ import { SearchIcon } from 'lucide-react'
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
-import { Checkbox } from '@/components/ui/checkbox'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 declare module '@tanstack/react-table' {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -42,24 +40,6 @@ export type Item = {
 }
 
 export const columns: ColumnDef<Item>[] = [
-  {
-    id: 'select',
-    header: ({ table }) => (
-      <Checkbox
-        checked={table.getIsAllPageRowsSelected()}
-        indeterminate={table.getIsSomePageRowsSelected()}
-        onCheckedChange={value => table.toggleAllPageRowsSelected(!!value)}
-        aria-label='Select all'
-      />
-    ),
-    cell: ({ row }) => (
-      <Checkbox
-        checked={row.getIsSelected()}
-        onCheckedChange={value => row.toggleSelected(!!value)}
-        aria-label='Select row'
-      />
-    )
-  },
   {
     header: 'Product',
     accessorKey: 'product',
@@ -116,6 +96,8 @@ export const columns: ColumnDef<Item>[] = [
 
 const DataTableFilters = ({ data }: { data: Item[] }) => {
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
+  const [columnVisibility, setColumnVisibility] = useState({})
+  const [rowSelection, setRowSelection] = useState({})
 
   const [sorting, setSorting] = useState<SortingState>([
     {
@@ -130,9 +112,15 @@ const DataTableFilters = ({ data }: { data: Item[] }) => {
     columns,
     state: {
       sorting,
-      columnFilters
+      columnFilters,
+      columnVisibility,
+      rowSelection
     },
+    onColumnVisibilityChange: setColumnVisibility,
     onColumnFiltersChange: setColumnFilters,
+    onRowSelectionChange: setRowSelection,
+    getRowId: row => row.id,
+    enableRowSelection: true,
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -144,8 +132,10 @@ const DataTableFilters = ({ data }: { data: Item[] }) => {
   })
 
   return (
-    <div className='w-full'>
-      <div className='flex flex-wrap gap-3 px-4 py-6'>
+    <DataTableShell
+      table={table}
+      toolbarContent={
+        <div className='flex flex-wrap gap-3'>
         <div className='w-full sm:w-44'>
           <Filter column={table.getColumn('product')!} />
         </div>
@@ -158,42 +148,9 @@ const DataTableFilters = ({ data }: { data: Item[] }) => {
         <div className='w-full sm:w-36'>
           <Filter column={table.getColumn('rating')!} />
         </div>
-      </div>
-      <div className='border-t border-b'>
-        <Table>
-          <TableHeader>
-            {table.getHeaderGroups().map(headerGroup => (
-              <TableRow key={headerGroup.id} className='bg-muted/50'>
-                {headerGroup.headers.map(header => {
-                  return (
-                    <TableHead key={header.id} className='relative h-10 select-none'>
-                      {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-                    </TableHead>
-                  )
-                })}
-              </TableRow>
-            ))}
-          </TableHeader>
-          <TableBody>
-            {table.getRowModel().rows?.length ? (
-              table.getRowModel().rows.map(row => (
-                <TableRow key={row.id} data-state={row.getIsSelected() && 'selected'}>
-                  {row.getVisibleCells().map(cell => (
-                    <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
-                  ))}
-                </TableRow>
-              ))
-            ) : (
-              <TableRow>
-                <TableCell colSpan={columns.length} className='h-24 text-center'>
-                  No results.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
-    </div>
+        </div>
+      }
+    />
   )
 }
 

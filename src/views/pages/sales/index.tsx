@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 
+import type { ColumnDef, PaginationState, RowSelectionState, Updater } from '@tanstack/react-table'
+import { getCoreRowModel, useReactTable } from '@tanstack/react-table'
 import {
   ArrowDown,
   ArrowRight,
@@ -18,6 +20,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
 import CurrencyAmount from '@/components/shared/currency-amount'
+import { DataTable, DataTableShell } from '@/components/shared/data-table-shell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -36,8 +39,8 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import {
   ApiError,
   cancelSale,
@@ -174,6 +177,8 @@ const SalesPage = () => {
   })
 
   const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(25)
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
   const [reloadKey, setReloadKey] = useState(0)
   const [sales, setSales] = useState<SaleRecord[]>([])
   const [totalSales, setTotalSales] = useState(0)
@@ -236,7 +241,7 @@ const SalesPage = () => {
 
         setIsLoading(true)
         setListError(null)
-        getSales({ ...filters, page })
+        getSales({ ...filters, page, perPage })
           .then(result => {
             if (!active) return
             setSales(result.data)
@@ -266,7 +271,7 @@ const SalesPage = () => {
       active = false
       window.clearTimeout(timer)
     }
-  }, [filters, page, reloadKey, router])
+  }, [filters, page, perPage, reloadKey, router])
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -293,6 +298,7 @@ const SalesPage = () => {
   const updateFilter = <K extends keyof SalesFilters>(key: K, value: SalesFilters[K]) => {
     setFilters(current => ({ ...current, [key]: value }))
     setPage(1)
+    setRowSelection({})
   }
 
   const syncDeliveryDrafts = (sale: SaleRecord) => {
@@ -304,6 +310,7 @@ const SalesPage = () => {
   const clearFilters = () => {
     setFilters({ query: '', status: '', source: '', deliveryStatus: '', from: '', to: '' })
     setPage(1)
+    setRowSelection({})
   }
 
   const openSale = async (sale: SaleRecord) => {
@@ -550,8 +557,6 @@ const SalesPage = () => {
 
   const hasFilters = useMemo(() => Object.values(filters).some(value => value !== ''), [filters])
 
-  const displayedStart = totalSales === 0 ? 0 : (page - 1) * 25 + 1
-  const displayedEnd = Math.min(page * 25, totalSales)
   const currentDelivery = selectedSale?.delivery_status ?? null
   const nextStatus = currentDelivery ? nextDeliveryStatus[currentDelivery] : null
   const pendingRefunds = selectedSale?.returns?.flatMap(saleReturn => saleReturn.refunds) ?? []
@@ -575,6 +580,113 @@ const SalesPage = () => {
         : selectedSale.delivery_status === 'out_for_delivery'
           ? 4
           : 5
+
+  const salesColumns = useMemo<ColumnDef<SaleRecord>[]>(
+    () => [
+      {
+        accessorKey: 'sale_number',
+        header: 'Order',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex flex-col gap-1'>
+            <span className='font-medium'>{row.original.sale_number}</span>
+            {row.original.external_order_id && (
+              <span className='text-muted-foreground text-xs'>Ref {row.original.external_order_id}</span>
+            )}
+          </div>
+        )
+      },
+      {
+        id: 'customer',
+        header: 'Customer',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='flex flex-col gap-1'>
+            <span>{row.original.customer?.name ?? row.original.customer_name ?? 'Walk-in customer'}</span>
+            {(row.original.customer?.phone ?? row.original.customer_phone) && (
+              <span className='text-muted-foreground text-xs'>
+                {row.original.customer?.phone ?? row.original.customer_phone}
+              </span>
+            )}
+          </div>
+        )
+      },
+      {
+        accessorKey: 'source',
+        header: 'Channel',
+        enableSorting: false,
+        cell: ({ row }) => <Badge variant='outline'>{sourceLabel(row.original.source)}</Badge>
+      },
+      {
+        accessorKey: 'status',
+        header: 'Payment',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <Badge variant={statusVariant(row.original.status)}>{statusLabel(row.original.status)}</Badge>
+        )
+      },
+      {
+        accessorKey: 'delivery_status',
+        header: 'Fulfillment',
+        enableSorting: false,
+        cell: ({ row }) =>
+          row.original.delivery_status ? (
+            <Badge variant={row.original.delivery_status === 'delivered' ? 'secondary' : 'outline'}>
+              {deliveryLabel(row.original.delivery_status)}
+            </Badge>
+          ) : isInStoreSale(row.original.source) ? (
+            <Badge variant='secondary'>In-store</Badge>
+          ) : (
+            <span className='text-muted-foreground text-sm'>Not set</span>
+          )
+      },
+      {
+        accessorKey: 'total',
+        header: () => <span className='block text-right'>Total</span>,
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className='text-right font-medium tabular-nums'>
+            {formatMoney(row.original.total, row.original.currency)}
+          </div>
+        )
+      },
+      {
+        accessorKey: 'created_at',
+        header: 'Placed',
+        enableSorting: false,
+        cell: ({ row }) => <span className='text-muted-foreground'>{formatDate(row.original.created_at)}</span>
+      }
+    ],
+    []
+  )
+
+  const paginationState: PaginationState = { pageIndex: page - 1, pageSize: perPage }
+
+  const handlePaginationChange = (updater: Updater<PaginationState>) => {
+    const nextPagination = typeof updater === 'function' ? updater(paginationState) : updater
+
+    if (nextPagination.pageSize !== perPage) {
+      setPerPage(nextPagination.pageSize)
+      setPage(1)
+      setRowSelection({})
+    } else if (nextPagination.pageIndex !== page - 1) {
+      setPage(nextPagination.pageIndex + 1)
+    }
+  }
+
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const salesTable = useReactTable({
+    data: sales,
+    columns: salesColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: sale => String(sale.id),
+    enableRowSelection: true,
+    manualPagination: true,
+    pageCount: lastPage,
+    state: { pagination: paginationState, rowSelection },
+    onPaginationChange: handlePaginationChange,
+    onRowSelectionChange: setRowSelection
+  })
 
   return (
     <div className='mx-auto flex w-full max-w-screen-2xl flex-col gap-6'>
@@ -744,115 +856,28 @@ const SalesPage = () => {
             )}
           </FieldGroup>
 
-          <div className='overflow-hidden rounded-lg border'>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Order</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Channel</TableHead>
-                  <TableHead>Payment</TableHead>
-                  <TableHead>Fulfillment</TableHead>
-                  <TableHead className='text-right'>Total</TableHead>
-                  <TableHead>Placed</TableHead>
-                  <TableHead className='text-right'> </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {isLoading ? (
-                  Array.from({ length: 5 }, (_, index) => (
-                    <TableRow key={index}>
-                      {Array.from({ length: 8 }, (_, cell) => (
-                        <TableCell key={cell}>
-                          <Skeleton className='h-4 w-20' />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : sales.length > 0 ? (
-                  sales.map(sale => (
-                    <TableRow key={sale.id}>
-                      <TableCell>
-                        <div className='flex flex-col gap-1'>
-                          <span className='font-medium'>{sale.sale_number}</span>
-                          {sale.external_order_id && (
-                            <span className='text-muted-foreground text-xs'>Ref {sale.external_order_id}</span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className='flex flex-col gap-1'>
-                          <span>{sale.customer?.name ?? sale.customer_name ?? 'Walk-in customer'}</span>
-                          {(sale.customer?.phone ?? sale.customer_phone) && (
-                            <span className='text-muted-foreground text-xs'>
-                              {sale.customer?.phone ?? sale.customer_phone}
-                            </span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant='outline'>{sourceLabel(sale.source)}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={statusVariant(sale.status)}>{statusLabel(sale.status)}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        {sale.delivery_status ? (
-                          <Badge variant={sale.delivery_status === 'delivered' ? 'secondary' : 'outline'}>
-                            {deliveryLabel(sale.delivery_status)}
-                          </Badge>
-                        ) : isInStoreSale(sale.source) ? (
-                          <Badge variant='secondary'>In-store</Badge>
-                        ) : (
-                          <span className='text-muted-foreground text-sm'>Not set</span>
-                        )}
-                      </TableCell>
-                      <TableCell className='text-right font-medium'>{formatMoney(sale.total, sale.currency)}</TableCell>
-                      <TableCell className='text-muted-foreground'>{formatDate(sale.created_at)}</TableCell>
-                      <TableCell className='text-right'>
-                        <Button variant='ghost' size='sm' onClick={() => void openSale(sale)}>
-                          Details <ArrowRight data-icon='inline-end' />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                ) : (
-                  <TableRow>
-                    <TableCell colSpan={8} className='text-muted-foreground h-32 text-center'>
-                      {listError ? 'Check the API connection and try again.' : 'No orders match these filters.'}
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-
-          <div className='flex flex-wrap items-center justify-between gap-3'>
-            <p className='text-muted-foreground text-sm'>
-              {totalSales === 0 ? 'No orders' : `Showing ${displayedStart}–${displayedEnd} of ${totalSales}`}
-            </p>
-            <div className='flex items-center gap-2'>
-              <Button
-                variant='outline'
-                size='sm'
-                onClick={() => setPage(current => Math.max(1, current - 1))}
-                disabled={page <= 1 || isLoading}
-              >
-                Previous
-              </Button>
-              <span className='text-muted-foreground min-w-20 text-center text-sm'>
-                Page {page} of {lastPage}
-              </span>
-              <Button
-                variant='outline'
-                size='sm'
-                onClick={() => setPage(current => Math.min(lastPage, current + 1))}
-                disabled={page >= lastPage || isLoading}
-              >
-                Next
-              </Button>
-            </div>
-          </div>
+          <DataTableShell
+            table={salesTable}
+            loading={isLoading}
+            emptyState={listError ? 'Check the API connection and try again.' : 'No orders match these filters.'}
+            rowCount={totalSales}
+            renderRowActions={row => (
+              <DropdownMenuItem onClick={() => void openSale(row.original)}>Open order details</DropdownMenuItem>
+            )}
+            pagination={{
+              pageIndex: page - 1,
+              pageCount: lastPage,
+              pageSize: perPage,
+              rowCount: totalSales,
+              onPageChange: pageIndex => setPage(pageIndex + 1),
+              onPageSizeChange: nextPageSize => {
+                setPerPage(nextPageSize)
+                setPage(1)
+                setRowSelection({})
+              }
+            }}
+            pageSizeOptions={[10, 25, 50, 100]}
+          />
         </CardContent>
       </Card>
 
@@ -958,38 +983,21 @@ const SalesPage = () => {
                     </div>
                   </header>
                   <div className='p-4'>
-                    <div className='overflow-x-auto'>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Item</TableHead>
-                            <TableHead className='text-right'>Qty</TableHead>
-                            <TableHead className='text-right'>Price</TableHead>
-                            <TableHead className='text-right'>Line total</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {(selectedSale.items ?? []).map(item => (
-                            <TableRow key={item.id}>
-                              <TableCell>
-                                <div className='flex flex-col gap-1'>
-                                  <span className='font-medium'>{item.product_name}</span>
-                                </div>
-                              </TableCell>
-                              <TableCell className='text-right'>
-                                {Number(item.quantity).toLocaleString('en-GH')}
-                              </TableCell>
-                              <TableCell className='text-right'>
-                                {formatMoney(item.unit_price, selectedSale.currency)}
-                              </TableCell>
-                              <TableCell className='text-right font-medium'>
-                                {formatMoney(item.line_total, selectedSale.currency)}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
+                    <DataTable
+                      data={selectedSale.items ?? []}
+                      columns={[
+                        { accessorKey: 'product_name', header: 'Item', cell: ({ row }) => <span className='font-medium'>{row.original.product_name}</span> },
+                        { accessorKey: 'quantity', header: 'Qty', cell: ({ row }) => Number(row.original.quantity).toLocaleString('en-GH') },
+                        { accessorKey: 'unit_price', header: 'Price', cell: ({ row }) => formatMoney(row.original.unit_price, selectedSale.currency) },
+                        { accessorKey: 'line_total', header: 'Line total', cell: ({ row }) => <span className='font-medium'>{formatMoney(row.original.line_total, selectedSale.currency)}</span> }
+                      ]}
+                      tableOptions={{ getRowId: item => String(item.id) }}
+                      enableRowSelection={false}
+                      emptyState='No items on this sale.'
+                      tableClassName='min-w-[560px]'
+                      getHeaderCellProps={header => ({ className: header.column.id !== 'product_name' ? 'text-right' : undefined })}
+                      getBodyCellProps={cell => ({ className: cell.column.id !== 'product_name' ? 'text-right' : undefined })}
+                    />
                     {selectedSale.payments && selectedSale.payments.length > 0 && (
                       <div className='mt-4 flex flex-col gap-2'>
                         <p className='text-sm font-medium'>Payment tenders</p>

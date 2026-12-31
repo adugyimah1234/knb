@@ -143,6 +143,22 @@ class CatalogWorkflowTest extends TestCase
             ->assertJsonPath('data.total', 1)
             ->assertJsonPath('data.data.0.id', $matchingProduct['id']);
 
+        $inactiveProduct = Product::query()->where('sku', 'SOAP-001')->firstOrFail();
+        $inactiveProduct->update(['is_active' => false]);
+
+        $this->getJson('/api/products?is_active=0')
+            ->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.id', $inactiveProduct->id);
+
+        $this->getJson('/api/products?is_active=1')
+            ->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.id', $matchingProduct['id']);
+
+        $this->getJson('/api/products?active_only=false&is_active=invalid')
+            ->assertUnprocessable();
+
         $this->patchJson("/api/products/{$matchingProduct['id']}", ['is_featured' => true])
             ->assertOk()
             ->assertJsonPath('data.is_featured', true);

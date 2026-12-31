@@ -1,8 +1,5 @@
-// Component Imports
-import UserViewApp from '@/views/apps/users/view'
+import { redirect } from 'next/navigation'
 
-const UserViewPage = () => {
-  return <UserViewApp />
-}
+const UserViewPage = () => redirect('/settings')
 
 export default UserViewPage

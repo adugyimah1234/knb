@@ -1,8 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { toast } from 'sonner'
+import { getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -11,8 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import ProductImage from '@/components/product-image'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataTableShell } from '@/components/shared/data-table-shell'
 import { getOfflineStockConflicts, resolveOfflineStockConflict, type OfflineStockConflict } from '@/lib/offline-conflicts-api'
 
 type Props = {
@@ -56,7 +56,7 @@ const OfflineConflictsPanel = ({ onError }: Props) => {
     void Promise.resolve().then(loadConflicts)
   }, [loadConflicts, reloadKey])
 
-  const resolveConflict = async (conflict: OfflineStockConflict) => {
+  const resolveConflict = useCallback(async (conflict: OfflineStockConflict) => {
     const note = notes[conflict.id]?.trim()
 
     if (!note) {
@@ -85,7 +85,105 @@ const OfflineConflictsPanel = ({ onError }: Props) => {
     } finally {
       setSavingId(null)
     }
-  }
+  }, [notes, onError])
+
+  const columns = useMemo<ColumnDef<OfflineStockConflict>[]>(() => [
+    {
+      accessorKey: 'sale.sale_number',
+      header: 'Sale',
+      cell: ({ row }) => (
+        <div>
+          <p className='font-medium'>{row.original.sale?.sale_number ?? `Sale ${row.original.sale_id}`}</p>
+          <p className='text-muted-foreground text-xs'>{row.original.sale?.client_completed_at?.slice(0, 10) ?? 'Date unavailable'}</p>
+        </div>
+      )
+    },
+    {
+      id: 'product',
+      header: 'Product',
+      cell: ({ row }) => (
+        <div className='flex items-center gap-3'>
+          <ProductImage
+            name={row.original.product?.name ?? `Product ${row.original.product_id}`}
+            src={row.original.product?.media?.find(media => media.media_type === 'image')?.url}
+            alt={row.original.product?.media?.find(media => media.media_type === 'image')?.alt_text}
+            className='size-10 rounded'
+            iconClassName='size-5'
+          />
+          <div>
+            <p>{row.original.product?.name ?? `Product ${row.original.product_id}`}</p>
+            <p className='text-muted-foreground text-xs'>{row.original.variant?.sku ?? row.original.product?.sku ?? ''}</p>
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'location',
+      header: 'Location',
+      accessorFn: conflict => conflict.location?.name ?? `Location ${conflict.store_location_id}`
+    },
+    {
+      accessorKey: 'quantity_sold',
+      header: 'Sold',
+      cell: ({ row }) => <span className='font-mono tabular-nums'>{quantity(row.original.quantity_sold)}</span>
+    },
+    {
+      accessorKey: 'available_before',
+      header: 'Available',
+      cell: ({ row }) => <span className='font-mono tabular-nums'>{quantity(row.original.available_before)}</span>
+    },
+    {
+      accessorKey: 'shortfall',
+      header: 'Shortfall',
+      cell: ({ row }) => <Badge variant='destructive'>{quantity(row.original.shortfall)}</Badge>
+    },
+    {
+      id: 'resolution',
+      header: 'Review note / action',
+      cell: ({ row }) => {
+        const conflict = row.original
+
+        return conflict.status === 'open' ? (
+          <div className='flex min-w-64 items-center gap-2'>
+            <Input
+              aria-label={`Resolution note for ${conflict.product?.name ?? 'stock conflict'}`}
+              placeholder='Document review'
+              value={notes[conflict.id] ?? ''}
+              maxLength={2000}
+              onChange={event => setNotes(current => ({ ...current, [conflict.id]: event.target.value }))}
+            />
+            <Button
+              size='sm'
+              onClick={() => void resolveConflict(conflict)}
+              disabled={savingId === conflict.id || !notes[conflict.id]?.trim()}
+            >
+              {savingId === conflict.id ? 'Saving…' : 'Resolve'}
+            </Button>
+          </div>
+        ) : (
+          <div className='min-w-64'>
+            <Badge variant='secondary'>Resolved</Badge>
+            <p className='mt-1 text-xs'>{conflict.resolution_note ?? 'No note'}</p>
+            <p className='text-muted-foreground text-xs'>
+              {conflict.resolver?.name ? `By ${conflict.resolver.name}` : ''}
+              {conflict.resolved_at ? ` · ${conflict.resolved_at.slice(0, 10)}` : ''}
+            </p>
+          </div>
+        )
+      }
+    }
+  ], [notes, resolveConflict, savingId])
+
+  const table = useReactTable({
+    data: conflicts,
+    columns,
+    getRowId: conflict => String(conflict.id),
+    getCoreRowModel: getCoreRowModel(),
+    manualPagination: true,
+    pageCount: lastPage,
+    enableSorting: false,
+    state: { pagination: { pageIndex: page - 1, pageSize: 50 } }
+  })
 
   return (
     <Card>
@@ -133,97 +231,26 @@ const OfflineConflictsPanel = ({ onError }: Props) => {
           </div>
           <p className='text-muted-foreground text-sm'>{total.toLocaleString()} {status} record{total === 1 ? '' : 's'}</p>
         </div>
-        <div className='overflow-x-auto'>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Sale</TableHead>
-                <TableHead>Product</TableHead>
-                <TableHead>Location</TableHead>
-                <TableHead className='text-right'>Sold</TableHead>
-                <TableHead className='text-right'>Available</TableHead>
-                <TableHead className='text-right'>Shortfall</TableHead>
-                <TableHead>Review note / action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {conflicts.map(conflict => (
-                <TableRow key={conflict.id}>
-                  <TableCell>
-                    <p className='font-medium'>{conflict.sale?.sale_number ?? `Sale ${conflict.sale_id}`}</p>
-                    <p className='text-muted-foreground text-xs'>{conflict.sale?.client_completed_at?.slice(0, 10) ?? 'Date unavailable'}</p>
-                  </TableCell>
-                  <TableCell>
-                    <div className='flex items-center gap-3'>
-                      <ProductImage
-                        name={conflict.product?.name ?? `Product ${conflict.product_id}`}
-                        src={conflict.product?.media?.find(media => media.media_type === 'image')?.url}
-                        alt={conflict.product?.media?.find(media => media.media_type === 'image')?.alt_text}
-                        className='size-10 rounded'
-                        iconClassName='size-5'
-                      />
-                      <div>
-                        <p>{conflict.product?.name ?? `Product ${conflict.product_id}`}</p>
-                        <p className='text-muted-foreground text-xs'>
-                          {conflict.variant?.sku ?? conflict.product?.sku ?? ''}
-                        </p>
-                      </div>
-                    </div>
-                  </TableCell>
-                  <TableCell>{conflict.location?.name ?? `Location ${conflict.store_location_id}`}</TableCell>
-                  <TableCell className='text-right font-mono tabular-nums'>{quantity(conflict.quantity_sold)}</TableCell>
-                  <TableCell className='text-right font-mono tabular-nums'>{quantity(conflict.available_before)}</TableCell>
-                  <TableCell className='text-right'><Badge variant='destructive'>{quantity(conflict.shortfall)}</Badge></TableCell>
-                  <TableCell className='min-w-64'>
-                    {conflict.status === 'open' ? (
-                      <div className='flex items-center gap-2'>
-                        <Input
-                          aria-label={`Resolution note for ${conflict.product?.name ?? 'stock conflict'}`}
-                          placeholder='Document review'
-                          value={notes[conflict.id] ?? ''}
-                          maxLength={2000}
-                          onChange={event => setNotes(current => ({ ...current, [conflict.id]: event.target.value }))}
-                        />
-                        <Button
-                          size='sm'
-                          onClick={() => void resolveConflict(conflict)}
-                          disabled={savingId === conflict.id || !notes[conflict.id]?.trim()}
-                        >
-                          {savingId === conflict.id ? 'Saving…' : 'Resolve'}
-                        </Button>
-                      </div>
-                    ) : (
-                      <div>
-                        <Badge variant='secondary'>Resolved</Badge>
-                        <p className='mt-1 text-xs'>{conflict.resolution_note ?? 'No note'}</p>
-                        <p className='text-muted-foreground text-xs'>
-                          {conflict.resolver?.name ? `By ${conflict.resolver.name}` : ''}
-                          {conflict.resolved_at ? ` · ${conflict.resolved_at.slice(0, 10)}` : ''}
-                        </p>
-                      </div>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!conflicts.length && (
-                <TableRow>
-                  <TableCell colSpan={7} className='text-muted-foreground h-20 text-center'>
-                    {loading ? <Skeleton className='mx-auto h-5 w-44' /> : status === 'open' ? 'No stock conflicts need review.' : 'No resolved conflicts in this page.'}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </div>
-        {lastPage > 1 && (
-          <div className='flex items-center justify-between'>
-            <p className='text-muted-foreground text-sm'>Page {page} of {lastPage}</p>
-            <div className='flex gap-2'>
-              <Button variant='outline' size='sm' disabled={page <= 1 || loading} onClick={() => setPage(current => current - 1)}>Previous</Button>
-              <Button variant='outline' size='sm' disabled={page >= lastPage || loading} onClick={() => setPage(current => current + 1)}>Next</Button>
-            </div>
-          </div>
-        )}
+        <DataTableShell
+          table={table}
+          loading={loading}
+          rowCount={total}
+          enableRowSelection={false}
+          emptyState={status === 'open' ? 'No stock conflicts need review.' : 'No resolved conflicts in this page.'}
+          pagination={{
+            pageIndex: page - 1,
+            pageCount: lastPage,
+            pageSize: 50,
+            rowCount: total,
+            onPageChange: pageIndex => setPage(pageIndex + 1)
+          }}
+          getHeaderCellProps={header => ({
+            className: ['quantity_sold', 'available_before', 'shortfall'].includes(header.column.id) ? 'text-right' : undefined
+          })}
+          getBodyCellProps={cell => ({
+            className: ['quantity_sold', 'available_before', 'shortfall'].includes(cell.column.id) ? 'text-right' : undefined
+          })}
+        />
       </CardContent>
     </Card>
   )

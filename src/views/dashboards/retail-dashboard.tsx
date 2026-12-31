@@ -40,16 +40,9 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from '@/components/ui/chart'
+import { DataTable } from '@/components/shared/data-table-shell'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import {
   ApiError,
   clearAccessToken,
@@ -463,50 +456,46 @@ const RetailDashboard = () => {
             </CardAction>
           </CardHeader>
           <CardContent className='p-0'>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className='py-3 pl-6'>Sale</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Cashier</TableHead>
-                  <TableHead>Payment</TableHead>
-                  <TableHead className='py-3 pr-6 text-right'>Amount</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {dashboard.recentSales.map(sale => (
-                  <TableRow key={sale.id}>
-                    <TableCell className='py-4 pl-6'>
-                      <p className='font-medium'>{sale.saleNumber}</p>
+            <DataTable
+              data={dashboard.recentSales}
+              columns={[
+                {
+                  accessorKey: 'saleNumber',
+                  header: 'Sale',
+                  cell: ({ row }) => (
+                    <div>
+                      <p className='font-medium'>{row.original.saleNumber}</p>
                       <p className='mt-1 flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground'>
                         <Clock3 aria-hidden='true' className='size-3 shrink-0' />
-                        {new Intl.DateTimeFormat('en-GH', { hour: 'numeric', minute: '2-digit' }).format(new Date(sale.createdAt))}
+                        {new Intl.DateTimeFormat('en-GH', { hour: 'numeric', minute: '2-digit' }).format(new Date(row.original.createdAt))}
                       </p>
-                    </TableCell>
-                    <TableCell className='py-4'>{sale.customer}</TableCell>
-                    <TableCell className='py-4'>{sale.cashier}</TableCell>
-                    <TableCell className='py-4'>
-                      <span className='text-sm'>{sale.paymentMethod.replace(/_/g, ' ')}</span>
-                    </TableCell>
-                    <TableCell className='py-4 pr-6 text-right'>
+                    </div>
+                  )
+                },
+                { accessorKey: 'customer', header: 'Customer' },
+                { accessorKey: 'cashier', header: 'Cashier' },
+                { accessorKey: 'paymentMethod', header: 'Payment', cell: ({ row }) => row.original.paymentMethod.replace(/_/g, ' ') },
+                {
+                  accessorKey: 'amount',
+                  header: 'Amount',
+                  cell: ({ row }) => (
+                    <div>
                       <p className='font-mono font-medium tabular-nums'>
-                        <CurrencyAmount amount={sale.amount} currency={sale.currency} />
+                        <CurrencyAmount amount={row.original.amount} currency={row.original.currency} />
                       </p>
-                      <span className='mt-1 block text-xs capitalize'>
-                        {sale.status}
-                      </span>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {dashboard.recentSales.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={5} className='h-32 text-center text-muted-foreground'>
-                      No sales have been recorded yet.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
+                      <span className='mt-1 block text-xs capitalize'>{row.original.status}</span>
+                    </div>
+                  )
+                }
+              ]}
+              tableOptions={{ getRowId: sale => String(sale.id), initialState: { pagination: { pageSize: 5 } } }}
+              loading={isLoading}
+              enableRowSelection={false}
+              emptyState='No sales have been recorded yet.'
+              tableClassName='min-w-[760px]'
+              getHeaderCellProps={header => ({ className: header.column.id === 'amount' ? 'text-right' : undefined })}
+              getBodyCellProps={cell => ({ className: cell.column.id === 'amount' ? 'text-right' : undefined })}
+            />
           </CardContent>
         </Card>
 

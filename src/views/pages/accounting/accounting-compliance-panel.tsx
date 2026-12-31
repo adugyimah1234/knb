@@ -13,7 +13,7 @@ import { Field, FieldGroup, FieldLabel, FieldSet, FieldLegend } from '@/componen
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataTable } from '@/components/shared/data-table-shell'
 import {
   createCurrencyRevaluation,
   getCurrencies,
@@ -333,39 +333,29 @@ const AccountingCompliancePanel = ({ accounts, periods, onAuthError, onRefresh }
                 Create revaluation draft
               </Button>
             </div>
-            <div className='overflow-x-auto'>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Journal</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className='text-right'>Accounts</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {revaluations.map(run => (
-                    <TableRow key={run.id}>
-                      <TableCell>{formatDate(run.as_of)}</TableCell>
-                      <TableCell className='font-mono text-xs'>{run.journal_entry?.entry_number ?? '—'}</TableCell>
-                      <TableCell>
-                        <Badge variant={run.journal_entry?.status === 'posted' ? 'default' : 'outline'}>
-                          {run.journal_entry?.status ?? 'missing journal'}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className='text-right tabular-nums'>{run.items.length}</TableCell>
-                    </TableRow>
-                  ))}
-                  {!revaluations.length && (
-                    <TableRow>
-                      <TableCell colSpan={4} className='text-muted-foreground h-16 text-center'>
-                        {loading ? 'Loading revaluation history…' : 'No revaluation drafts yet.'}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+            <DataTable
+              data={revaluations}
+              columns={[
+                { accessorKey: 'as_of', header: 'Date', cell: ({ row }) => formatDate(row.original.as_of) },
+                { id: 'journal', header: 'Journal', accessorFn: run => run.journal_entry?.entry_number ?? '—' },
+                {
+                  id: 'status',
+                  header: 'Status',
+                  cell: ({ row }) => (
+                    <Badge variant={row.original.journal_entry?.status === 'posted' ? 'default' : 'outline'}>
+                      {row.original.journal_entry?.status ?? 'missing journal'}
+                    </Badge>
+                  )
+                },
+                { id: 'accounts', header: 'Accounts', accessorFn: run => run.items.length }
+              ]}
+              tableOptions={{ getRowId: run => String(run.id) }}
+              loading={loading}
+              enableRowSelection={false}
+              emptyState='No revaluation drafts yet.'
+              getHeaderCellProps={header => ({ className: header.column.id === 'accounts' ? 'text-right' : undefined })}
+              getBodyCellProps={cell => ({ className: cell.column.id === 'accounts' ? 'text-right tabular-nums' : undefined })}
+            />
           </CardContent>
         </Card>
 
@@ -442,35 +432,24 @@ const AccountingCompliancePanel = ({ accounts, periods, onAuthError, onRefresh }
                 Save accounts
               </Button>
             </div>
-            <div className='overflow-x-auto'>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Daily check</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className='text-right'>Variance</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {reconciliationHistory.slice(0, 5).map(item => (
-                    <TableRow key={item.id}>
-                      <TableCell>{formatDate(item.reconciliation_date)}</TableCell>
-                      <TableCell>
-                        <Badge variant={item.status === 'variance' ? 'destructive' : 'secondary'}>{item.status}</Badge>
-                      </TableCell>
-                      <TableCell className='text-right font-mono tabular-nums'>{formatAmount(item.variance)}</TableCell>
-                    </TableRow>
-                  ))}
-                  {!reconciliationHistory.length && (
-                    <TableRow>
-                      <TableCell colSpan={3} className='text-muted-foreground h-16 text-center'>
-                        {loading ? 'Loading daily checks…' : 'Daily checks appear here after the scheduled job runs.'}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+            <DataTable
+              data={reconciliationHistory.slice(0, 5)}
+              columns={[
+                { accessorKey: 'reconciliation_date', header: 'Daily check', cell: ({ row }) => formatDate(row.original.reconciliation_date) },
+                {
+                  accessorKey: 'status',
+                  header: 'Status',
+                  cell: ({ row }) => <Badge variant={row.original.status === 'variance' ? 'destructive' : 'secondary'}>{row.original.status}</Badge>
+                },
+                { accessorKey: 'variance', header: 'Variance', cell: ({ row }) => <span className='font-mono tabular-nums'>{formatAmount(row.original.variance)}</span> }
+              ]}
+              tableOptions={{ getRowId: item => String(item.id) }}
+              loading={loading}
+              enableRowSelection={false}
+              emptyState='Daily checks appear here after the scheduled job runs.'
+              getHeaderCellProps={header => ({ className: header.column.id === 'variance' ? 'text-right' : undefined })}
+              getBodyCellProps={cell => ({ className: cell.column.id === 'variance' ? 'text-right' : undefined })}
+            />
             {valuationSettings.length > 0 && (
               <p className='text-muted-foreground text-xs'>
                 Scheduled checks use {valuationSettings.length} saved account{valuationSettings.length === 1 ? '' : 's'}.
@@ -534,42 +513,32 @@ const AccountingCompliancePanel = ({ accounts, periods, onAuthError, onRefresh }
                   </div>
                 ))}
               </div>
-              <div className='overflow-x-auto'>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Tax</TableHead>
-                      <TableHead>Rates</TableHead>
-                      <TableHead className='text-right'>Taxable base</TableHead>
-                      <TableHead className='text-right'>Sales tax</TableHead>
-                      <TableHead className='text-right'>Return credits</TableHead>
-                      <TableHead className='text-right'>Net tax</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {taxReport.rates.map(row => (
-                      <TableRow key={row.code}>
-                        <TableCell>
-                          <span className='font-mono text-xs'>{row.code}</span>
-                          <span className='ml-2'>{row.name}</span>
-                        </TableCell>
-                        <TableCell>{row.rates.length ? row.rates.map(rate => `${rate}%`).join(', ') : '—'}</TableCell>
-                        <TableCell className='text-right font-mono tabular-nums'>{formatAmount(row.taxable_base)}</TableCell>
-                        <TableCell className='text-right font-mono tabular-nums'>{formatAmount(row.sales_tax)}</TableCell>
-                        <TableCell className='text-right font-mono tabular-nums'>{formatAmount(row.returns_tax)}</TableCell>
-                        <TableCell className='text-right font-mono tabular-nums'>{formatAmount(row.tax_due)}</TableCell>
-                      </TableRow>
-                    ))}
-                    {!taxReport.rates.length && (
-                      <TableRow>
-                        <TableCell colSpan={6} className='text-muted-foreground h-16 text-center'>
-                          No tax activity in this period.
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
+              <DataTable
+                data={taxReport.rates}
+                columns={[
+                  {
+                    id: 'tax',
+                    header: 'Tax',
+                    cell: ({ row }) => (
+                      <div>
+                        <span className='font-mono text-xs'>{row.original.code}</span>
+                        <span className='ml-2'>{row.original.name}</span>
+                      </div>
+                    )
+                  },
+                  { id: 'rates', header: 'Rates', accessorFn: row => row.rates.length ? row.rates.map(rate => `${rate}%`).join(', ') : '—' },
+                  { accessorKey: 'taxable_base', header: 'Taxable base', cell: ({ row }) => <span className='font-mono tabular-nums'>{formatAmount(row.original.taxable_base)}</span> },
+                  { accessorKey: 'sales_tax', header: 'Sales tax', cell: ({ row }) => <span className='font-mono tabular-nums'>{formatAmount(row.original.sales_tax)}</span> },
+                  { accessorKey: 'returns_tax', header: 'Return credits', cell: ({ row }) => <span className='font-mono tabular-nums'>{formatAmount(row.original.returns_tax)}</span> },
+                  { accessorKey: 'tax_due', header: 'Net tax', cell: ({ row }) => <span className='font-mono tabular-nums'>{formatAmount(row.original.tax_due)}</span> }
+                ]}
+                tableOptions={{ getRowId: row => row.code }}
+                enableRowSelection={false}
+                emptyState='No tax activity in this period.'
+                tableClassName='min-w-[760px]'
+                getHeaderCellProps={header => ({ className: ['taxable_base', 'sales_tax', 'returns_tax', 'tax_due'].includes(header.column.id) ? 'text-right' : undefined })}
+                getBodyCellProps={cell => ({ className: ['taxable_base', 'sales_tax', 'returns_tax', 'tax_due'].includes(cell.column.id) ? 'text-right' : undefined })}
+              />
               <p className='text-muted-foreground text-xs'>{taxReport.note}</p>
             </>
           )}

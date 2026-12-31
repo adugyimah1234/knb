@@ -22,6 +22,7 @@ class ProductController extends Controller
             'brand_id' => ['sometimes', 'integer', 'exists:brands,id'],
             'product_type' => ['sometimes', Rule::in(['simple', 'variable', 'grouped', 'external'])],
             'stock_status' => ['sometimes', Rule::in(['instock', 'outofstock', 'onbackorder'])],
+            'is_active' => ['sometimes', 'boolean'],
         ]);
 
         $products = Product::query()
@@ -34,7 +35,8 @@ class ProductController extends Controller
                 'tags:id,name,slug',
                 'media:id,product_id,product_variant_id,disk,path,alt_text,media_type,sort_order',
             ])
-            ->when($request->boolean('active_only', true), fn ($query) => $query->where('is_active', true))
+            ->when(! $request->has('is_active') && $request->boolean('active_only', true), fn ($query) => $query->where('is_active', true))
+            ->when($request->has('is_active'), fn ($query) => $query->where('is_active', $request->boolean('is_active')))
             ->when($request->filled('q'), function ($query) use ($request) {
                 $term = '%'.$request->string('q').'%';
                 $query->where(fn ($search) => $search

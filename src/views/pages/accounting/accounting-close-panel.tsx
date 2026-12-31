@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataTable } from '@/components/shared/data-table-shell'
 import {
   createRecurringJournal,
   createYearEndClose,
@@ -297,27 +297,40 @@ const AccountingClosePanel = ({ accounts, periods, onAuthError, onRefresh }: Pro
             <Button type='submit' disabled={saving || !baseCurrencyAccounts.length}>Create schedule</Button>
           </form>
 
-          <div className='overflow-x-auto'>
-            <Table>
-              <TableHeader><TableRow><TableHead>Schedule</TableHead><TableHead>Frequency</TableHead><TableHead>Next run</TableHead><TableHead>Status</TableHead><TableHead>Template</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader>
-              <TableBody>
-                {recurringJournals.map(journal => (
-                  <TableRow key={journal.id}>
-                    <TableCell><p className='font-medium'>{journal.name}</p><p className='text-muted-foreground text-xs'>{journal.description}</p></TableCell>
-                    <TableCell className='capitalize'>{journal.frequency}</TableCell>
-                    <TableCell>{journal.next_run_on?.slice(0, 10) ?? '—'}</TableCell>
-                    <TableCell><Badge variant={journal.is_active ? 'default' : 'secondary'}>{journal.is_active ? 'active' : 'paused'}</Badge></TableCell>
-                    <TableCell className='text-muted-foreground text-xs'>{journal.lines.length} lines</TableCell>
-                    <TableCell><div className='flex gap-2'>
-                      <Button size='sm' variant='outline' onClick={() => void generateNext(journal)} disabled={saving || !journal.is_active}>Generate</Button>
-                      <Button size='sm' variant='ghost' onClick={() => void toggleRecurring(journal)} disabled={saving}>{journal.is_active ? 'Pause' : 'Activate'}</Button>
-                    </div></TableCell>
-                  </TableRow>
-                ))}
-                {!recurringJournals.length && <TableRow><TableCell colSpan={6} className='text-muted-foreground h-16 text-center'>{loading ? 'Loading schedules…' : 'No recurring schedules yet.'}</TableCell></TableRow>}
-              </TableBody>
-            </Table>
-          </div>
+          <DataTable
+            data={recurringJournals}
+            columns={[
+              {
+                accessorKey: 'name',
+                header: 'Schedule',
+                cell: ({ row }) => (
+                  <div>
+                    <p className='font-medium'>{row.original.name}</p>
+                    <p className='text-muted-foreground text-xs'>{row.original.description}</p>
+                  </div>
+                )
+              },
+              { accessorKey: 'frequency', header: 'Frequency', cell: ({ row }) => <span className='capitalize'>{row.original.frequency}</span> },
+              { accessorKey: 'next_run_on', header: 'Next run', cell: ({ row }) => row.original.next_run_on?.slice(0, 10) ?? '—' },
+              { accessorKey: 'is_active', header: 'Status', cell: ({ row }) => <Badge variant={row.original.is_active ? 'default' : 'secondary'}>{row.original.is_active ? 'active' : 'paused'}</Badge> },
+              { id: 'template', header: 'Template', accessorFn: journal => `${journal.lines.length} lines` },
+              {
+                id: 'actions',
+                header: 'Actions',
+                enableHiding: false,
+                cell: ({ row }) => (
+                  <div className='flex gap-2'>
+                    <Button size='sm' variant='outline' onClick={() => void generateNext(row.original)} disabled={saving || !row.original.is_active}>Generate</Button>
+                    <Button size='sm' variant='ghost' onClick={() => void toggleRecurring(row.original)} disabled={saving}>{row.original.is_active ? 'Pause' : 'Activate'}</Button>
+                  </div>
+                )
+              }
+            ]}
+            tableOptions={{ getRowId: journal => String(journal.id) }}
+            loading={loading}
+            enableRowSelection={false}
+            emptyState='No recurring schedules yet.'
+          />
         </CardContent>
       </Card>
 
